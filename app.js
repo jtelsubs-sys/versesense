@@ -10,6 +10,20 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
 };
 
+// Safety net: if an old saved page screen got mixed with newer program files, reload once so they match
+if (['#engine', '#mic-test', '#diag'].some(sel => !$(sel))) {
+  let tried = false;
+  try { tried = sessionStorage.getItem('vs-reloaded') === '1'; sessionStorage.setItem('vs-reloaded', '1'); } catch { /* ignore */ }
+  if (!tried) { location.reload(); throw new Error('VerseSense: reloading to load matching files'); }
+} else {
+  try { sessionStorage.removeItem('vs-reloaded'); } catch { /* ignore */ }
+}
+// When an app update takes over, refresh once so every file comes from the same version
+if (navigator.serviceWorker?.controller) {
+  let refreshed = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!refreshed) { refreshed = true; location.reload(); } });
+}
+
 // ---------------- tabs ----------------
 function showTab(name) {
   for (const t of ['search', 'listen']) {
