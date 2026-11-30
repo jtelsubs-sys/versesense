@@ -85,22 +85,37 @@ export class OnDeviceListener {
   // Must be called from a tap (the phone only opens the microphone after a tap)
   async start({ model = 'standard', language = 'tagalog' } = {}) {
     this.language = language;
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    // iPhone rule: audio must be switched on in the same instant as the tap, before anything is awaited.
+    // Otherwise Safari keeps it silently paused and no sound ever arrives.
     const Ctx = window.AudioContext || window.webkitAudioContext;
     this.ctx = new Ctx();
-    await this.ctx.resume();
+    const resumed = this.ctx.resume();
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    await resumed.catch(() => {});
+    if (this.ctx.state !== 'running') await this.ctx.resume().catch(() => {});
     const source = this.ctx.createMediaStreamSource(this.stream);
     const proc = this.ctx.createScriptProcessor(4096, 1, 1);
     const mute = this.ctx.createGain(); mute.gain.value = 0;
     this.seg = new Segmenter(chunk => this._enqueue(chunk));
+    this.frames = 0; this.peak = 0;
     proc.onaudioprocess = e => {
       if (!this.running) return;
+      this.frames++;
+      this.peak = Math.max(this.peak, this.seg.level * 20);
       this.seg.feed(resample(e.inputBuffer.getChannelData(0), this.ctx.sampleRate));
       this.onLevel?.(Math.min(1, this.seg.level * 20));
     };
     source.connect(proc); proc.connect(mute); mute.connect(this.ctx.destination);
     this.nodes = [source, proc, mute];
     this.running = true;
+    // After a few seconds, say plainly whether sound is reaching VerseSense
+    clearTimeout(this.check);
+    this.check = setTimeout(() => {
+      if (!this.running) return;
+      if (!this.frames) this.onStatus(`Problem: no sound is reaching VerseSense (audio is “${this.ctx.state}”). Tap Stop listening, then Start listening again.`);
+      else if (this.peak < 0.05) this.onStatus('Microphone is on but hears only silence. Speak closer, or check that no Bluetooth headset is connected.');
+      else if (this.ready) this.onStatus('Status: on-device listening, sound is coming in ✓ (waiting for a pause to read the phrase)');
+    }, 5000);
     const id = MODELS[model]?.id || MODELS.standard.id;
     if (!this.ready || this.model !== id) {
       this.ready = false; this.model = id;
@@ -116,6 +131,7 @@ export class OnDeviceListener {
 
   stop() {
     this.running = false;
+    clearTimeout(this.check);
     this.nodes?.forEach(n => { try { n.disconnect(); } catch { /* ignore */ } });
     this.stream?.getTracks().forEach(t => t.stop());
     this.ctx?.close().catch(() => {});
