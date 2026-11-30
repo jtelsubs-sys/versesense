@@ -126,10 +126,53 @@ $('#lang').onchange = () => { store.set('lang', $('#lang').value); if (live.on) 
 $('#sens').onchange = () => store.set('sens', $('#sens').value);
 if (!SR) { $('#listen-unsupported').hidden = false; $('#mic').disabled = true; }
 
+// ---- iPhone/iPad: speech recognition is blocked in web apps opened from the home screen ----
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const STANDALONE = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const SITE_URL = new URL('./#listen', location.href).href;
+if (IOS && STANDALONE) {
+  $('#ios-home').hidden = false;
+  $('#open-safari').href = SITE_URL;
+}
+$('#copy-link').onclick = async () => {
+  try { await navigator.clipboard.writeText(SITE_URL); $('#copy-link').textContent = 'Link copied ✓'; }
+  catch { $('#copy-link').textContent = SITE_URL; }
+};
+
+// Clear, phone-specific help when the microphone or speech recognition is blocked
+function showMicHelp(kind) {
+  const box = $('#mic-help');
+  let html;
+  if (kind === 'network') {
+    html = '<b>Listening needs internet.</b> Your phone’s speech recognition works online. Connect to Wi-Fi or mobile data and tap Start listening again.';
+  } else if (IOS && STANDALONE) {
+    html = '<b>iPhone blocks listening in home-screen apps.</b> Open VerseSense in <b>Safari</b> to use Makinig (the buttons above). Typed search still works here.';
+  } else if (IOS) {
+    html = `<b>The iPhone blocked the microphone or speech recognition.</b> Check these, then reload this page:
+      <ol>
+        <li><b>Settings → General → Keyboard → Enable Dictation</b>: turn it on.</li>
+        <li><b>Settings → Apps → Safari → Microphone</b>: set to <b>Ask</b> or <b>Allow</b>. (Older iOS: Settings → Safari → Microphone.)</li>
+        <li>In Safari on this page: tap <b>aA</b> in the address bar → <b>Website Settings → Microphone → Allow</b>.</li>
+        <li>If Screen Time is on: <b>Settings → Screen Time → Content &amp; Privacy Restrictions → Microphone → Allow Changes</b>.</li>
+      </ol>`;
+  } else {
+    html = `<b>The microphone is blocked for this site.</b> Check these, then reload this page:
+      <ol>
+        <li>Tap the icon left of the web address → <b>Permissions</b> (or Site settings) → <b>Microphone → Allow</b>.</li>
+        <li>Phone <b>Settings → Apps → Chrome → Permissions → Microphone → Allow only while using the app</b>.</li>
+        <li>Make sure the <b>Google</b> app is installed and allowed to use the microphone (Chrome uses it for speech).</li>
+      </ol>`;
+  }
+  box.innerHTML = html;
+  box.hidden = false;
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
 $('#mic').onclick = () => (live.on ? stopListening() : startListening());
 
 function startListening() {
   if (!SR) return;
+  $('#mic-help').hidden = true;
   live.on = true;
   $('#mic').classList.add('on'); $('#mic').setAttribute('aria-pressed', 'true');
   $('#mic-label').textContent = 'Stop listening';
@@ -149,11 +192,14 @@ function startListening() {
     $('#interim').textContent = interim || 'Listening…';
   };
   rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      logLine('Microphone permission was denied. Allow the microphone for this site in your browser settings, then try again.', 'sys');
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
+      logLine(`Listening stopped: ${e.error}`, 'sys');
       stopListening();
+      showMicHelp('blocked');
     } else if (e.error === 'network') {
       logLine('Speech recognition needs an internet connection.', 'sys');
+      stopListening();
+      showMicHelp('network');
     }
   };
   rec.onend = () => { if (live.on) setTimeout(() => { try { rec.start(); } catch { /* already started */ } }, 250); };
@@ -256,8 +302,8 @@ function bump(i, line) {
   line?.classList.add('hit');
 }
 
-showTab(store.get('tab', 'search'));
+showTab(location.hash === '#listen' ? 'listen' : store.get('tab', 'search'));
 boot();
 
 // Test hook, only on a local test server (never on the real website)
-if (location.hostname === '127.0.0.1') window.__test = { processPhrase, engine };
+if (location.hostname === '127.0.0.1') window.__test = { processPhrase, engine, showMicHelp };

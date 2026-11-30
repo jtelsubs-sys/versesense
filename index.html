@@ -53,6 +53,15 @@
     <div id="listen-unsupported" class="notice" hidden>
       This browser can't do speech recognition. On Android use <b>Chrome</b>; on iPhone use <b>Safari</b>.
     </div>
+    <div id="ios-home" class="notice" hidden>
+      <b>On iPhone, listening works in Safari, not from the home-screen icon.</b>
+      Apple blocks speech recognition for home-screen web apps. Typed search works fine here.
+      <div class="notice-actions">
+        <a id="open-safari" class="btn-gold link-btn" href="./#listen" target="_blank" rel="noopener">Open in Safari</a>
+        <button id="copy-link" class="ghost" type="button">Copy link</button>
+      </div>
+      <small>If "Open in Safari" stays in this app, copy the link and paste it into Safari.</small>
+    </div>
     <div class="listen-controls">
       <button id="mic" class="mic" aria-pressed="false"><span class="mic-dot"></span><span id="mic-label">Start listening</span></button>
       <div class="selects">
@@ -70,6 +79,7 @@
       </div>
       <p class="hint">Uses your phone's microphone and its built-in speech recognition (needs internet). Verses pop up when someone cites or quotes the Bible. Please tell people you're listening.</p>
     </div>
+    <div id="mic-help" class="notice help" hidden role="alert"></div>
     <div class="heard-now" id="heard-now" hidden><span class="dot"></span><span id="interim"></span></div>
     <div id="suggestions"><div class="empty">Suggested verses appear here.</div></div>
     <details class="transcript-box"><summary>What it heard</summary><div id="transcript"></div></details>

@@ -102,6 +102,12 @@ input::placeholder { color: #6f7a96; }
 .heard-now .dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--ok); animation: pulse 1.2s infinite; }
 .empty { color: var(--muted); padding: 30px 12px; text-align: center; border: 1px dashed var(--line); border-radius: 16px; }
 .notice { margin-top: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--gold-deep); background: var(--gold-soft); font-size: 14px; }
+.notice-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 6px; }
+.link-btn { display: inline-flex; align-items: center; padding: 9px 14px; text-decoration: none; }
+.notice small { display: block; color: var(--muted); }
+.notice.help { margin: 0 0 12px; line-height: 1.45; }
+.notice.help ol { margin: 8px 0 0; padding-left: 20px; }
+.notice.help li { margin-bottom: 6px; }
 .transcript-box { margin: 10px 0 20px; color: var(--muted); font-size: 13.5px; }
 .transcript-box summary { cursor: pointer; padding: 6px 2px; }
 #transcript p { margin: 0 0 6px; } #transcript .t { font-size: 11px; margin-right: 6px; }
