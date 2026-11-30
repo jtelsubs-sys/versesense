@@ -151,7 +151,7 @@ function explainEngine() {
   const e = chosenEngine();
   $('#engine-note').textContent = e === 'phone'
     ? 'Using the phone’s speech service: fast, needs internet.'
-    : `Using on-device speech (${e === 'accurate' ? 'Accurate, about 250 MB' : 'Standard, about 77 MB'} the first time): works offline and in home-screen apps; a phrase takes a few seconds.`;
+    : `Using on-device speech (${{ light: 'Light, about 40 MB', standard: 'Standard, about 77 MB', accurate: 'Accurate, about 250 MB' }[e]} the first time): works offline and in home-screen apps; a phrase takes a few seconds.`;
 }
 const ondev = new OnDeviceListener({
   onText: text => { live.queue = live.queue.then(() => processPhrase(text)).catch(() => {}); },

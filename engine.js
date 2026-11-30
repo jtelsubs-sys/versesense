@@ -1,9 +1,8 @@
 // VerseSense mobile search engine: runs entirely on the phone.
 // Meaning search (multilingual-e5-small in the browser) + keyword search + exact-wording bonus.
 import { RefDetector } from './refs.js';
+import { call, onProgress as onModelProgress } from './ml.js';
 
-const MODEL = 'Xenova/multilingual-e5-small';
-const TRANSFORMERS = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 const KEYWORD_WEIGHT = 0.08;   // same blend as the PC version
 const EXACT_WEIGHT = 0.06;     // bonus for quoting a verse word-for-word
 const POOL = 60;               // candidates that get the exact-wording check
@@ -75,33 +74,21 @@ export class Engine {
   }
 
   // Loads the meaning model (about 118 MB the first time, then cached on the phone).
+  // The meaning model runs in the shared AI worker (ml-worker.js), not on the page itself
   async loadModel(onProgress) {
-    const { pipeline, env } = await import(TRANSFORMERS);
-    env.allowLocalModels = false;
-    const files = {};
-    this.extractor = await pipeline('feature-extraction', MODEL, {
-      dtype: 'q8',
-      progress_callback: p => {
-        if (p.status === 'progress' && p.file) {
-          files[p.file] = [p.loaded || 0, p.total || 0];
-          const vals = Object.values(files);
-          const tot = vals.reduce((s, f) => s + f[1], 0);
-          if (tot) onProgress?.(vals.reduce((s, f) => s + f[0], 0) / tot);
-        }
-      },
-    });
-    await this.extractor('query: warm up', { pooling: 'mean', normalize: true });
+    const off = onModelProgress('embed', v => onProgress?.(v));
+    try { await call('loadEmbed'); } finally { off(); }
     this.modelReady = true;
     onProgress?.(1);
   }
 
+  // Keyword index kept compact (phones have little memory): verse numbers and counts in typed arrays,
+  // and no per-verse word lists (the exact-wording check re-reads only the ~60 candidate verses).
   _buildKeywordIndex() {
     const postings = new Map();
     const lens = new Float32Array(this.verses.length);
-    this.tokens = new Array(this.verses.length);
     this.verses.forEach((v, i) => {
       const adb = normalizeTokens(v[3]), kjv = normalizeTokens(v[4]);
-      this.tokens[i] = [adb, kjv];
       const counts = new Map();
       for (const w of adb.concat(kjv)) counts.set(w, (counts.get(w) || 0) + 1);
       lens[i] = adb.length + kjv.length;
@@ -114,9 +101,13 @@ export class Engine {
     let sum = 0; for (const l of lens) sum += l;
     this.avgLen = sum / lens.length;
     this.lens = lens;
-    this.postings = postings;
     const n = this.verses.length;
-    this.idf = new Map([...postings].map(([w, p]) => [w, Math.log(1 + (n - p.length / 2 + 0.5) / (p.length / 2 + 0.5))]));
+    this.idf = new Map();
+    this.postings = new Map();
+    for (const [w, p] of postings) {
+      this.idf.set(w, Math.log(1 + (n - p.length / 2 + 0.5) / (p.length / 2 + 0.5)));
+      this.postings.set(w, Int32Array.from(p));
+    }
   }
 
   _bm25(query) {
@@ -140,7 +131,7 @@ export class Engine {
   _exactRun(qTokens, i) {
     if (qTokens.length < 3) return 0;
     let best = 0;
-    for (const t of this.tokens[i]) {
+    for (const t of [normalizeTokens(this.verses[i][3]), normalizeTokens(this.verses[i][4])]) {
       let prev = new Uint16Array(t.length + 1);
       for (const a of qTokens) {
         const cur = new Uint16Array(t.length + 1);
@@ -152,8 +143,7 @@ export class Engine {
   }
 
   async _embed(query) {
-    const out = await this.extractor('query: ' + query, { pooling: 'mean', normalize: true });
-    return out.data;
+    return (await call('embed', { text: query })).data;
   }
 
   // Ranked [{i, score}] for a query: score ~0.85 (weak) .. 1.1 (word-for-word quote)

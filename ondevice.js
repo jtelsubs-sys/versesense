@@ -1,5 +1,7 @@
-// On-device listening: microphone -> phrase cutting -> Whisper (in asr-worker.js) -> text.
+// On-device listening: microphone -> phrase cutting -> Whisper (in the shared ml-worker.js) -> text.
 // Works in home-screen apps on iPhone (where Apple's speech service is blocked) and offline.
+
+import { call, onProgress } from './ml.js';
 
 const RATE = 16000;
 const FRAME = 480;          // 30 ms
@@ -8,6 +10,7 @@ const MAX_CHUNK = 10;       // never wait longer than this before transcribing
 const MIN_SPEECH = 0.7;     // ignore blips shorter than this
 
 export const MODELS = {
+  light: { id: 'Xenova/whisper-tiny', label: 'Light (40 MB)' },
   standard: { id: 'Xenova/whisper-base', label: 'Standard (77 MB)' },
   accurate: { id: 'Xenova/whisper-small', label: 'Accurate (250 MB, slower)' },
 };
@@ -75,26 +78,8 @@ export class OnDeviceListener {
   // callbacks: onText(text), onStatus(message), onLevel(0..1)
   constructor({ onText, onStatus, onLevel }) {
     this.onText = onText; this.onStatus = onStatus; this.onLevel = onLevel;
-    this.worker = null; this.ready = false; this.model = null; this.language = 'tagalog';
-    this.queue = []; this.busy = false; this.nextId = 1; this.running = false;
-  }
-
-  _ensureWorker() {
-    if (this.worker) return;
-    this.worker = new Worker(new URL('./asr-worker.js', import.meta.url), { type: 'module' });
-    this.worker.onmessage = ({ data }) => {
-      if (data.type === 'progress') this.onStatus(`Downloading the on-device speech model (first time only)… ${Math.round(data.value * 100)}%`);
-      else if (data.type === 'ready') { this.ready = true; this.onStatus(this.running ? 'Status: on-device listening, waiting for speech…' : 'On-device speech model ready.'); this._pump(); }
-      else if (data.type === 'text') {
-        this.busy = false;
-        if (data.text && !isNoise(data.text)) { this.onStatus(`Status: on-device ✓ (last phrase took ${(data.ms / 1000).toFixed(1)} s)`); this.onText(data.text); }
-        this._pump();
-      } else if (data.type === 'error') {
-        this.busy = false;
-        this.onStatus(`Status: on-device speech error: ${data.message}`);
-        this._pump();
-      }
-    };
+    this.ready = false; this.model = null; this.language = 'tagalog';
+    this.queue = []; this.busy = false; this.running = false;
   }
 
   // Must be called from a tap (the phone only opens the microphone after a tap)
@@ -116,15 +101,17 @@ export class OnDeviceListener {
     source.connect(proc); proc.connect(mute); mute.connect(this.ctx.destination);
     this.nodes = [source, proc, mute];
     this.running = true;
-    this._ensureWorker();
     const id = MODELS[model]?.id || MODELS.standard.id;
     if (!this.ready || this.model !== id) {
       this.ready = false; this.model = id;
       this.onStatus('Loading the on-device speech model…');
-      this.worker.postMessage({ type: 'load', model: id, language: this.language });
-    } else {
-      this.onStatus('Status: on-device listening, waiting for speech…');
+      const off = onProgress('asr', v => this.onStatus(`Downloading the on-device speech model (first time only)… ${Math.round(v * 100)}%`));
+      try { await call('loadAsr', { model: id, language: this.language }); }
+      finally { off(); }
+      this.ready = true;
     }
+    this.onStatus('Status: on-device listening, waiting for speech…');
+    this._pump();
   }
 
   stop() {
@@ -153,10 +140,21 @@ export class OnDeviceListener {
     this._pump();
   }
 
-  _pump() {
+  async _pump() {
     if (!this.ready || this.busy || !this.queue.length) return;
     this.busy = true;
     const audio = this.queue.shift();
-    this.worker.postMessage({ type: 'transcribe', id: this.nextId++, audio, language: this.language }, [audio.buffer]);
+    try {
+      const r = await call('transcribe', { audio, language: this.language }, [audio.buffer]);
+      if (r.text && !isNoise(r.text)) {
+        this.onStatus(`Status: on-device ✓ (last phrase took ${(r.ms / 1000).toFixed(1)} s)`);
+        this.onText(r.text);
+      }
+    } catch (err) {
+      this.onStatus(`Status: on-device speech error: ${err.message}`);
+    } finally {
+      this.busy = false;
+      this._pump();
+    }
   }
 }
