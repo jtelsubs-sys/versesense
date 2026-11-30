@@ -64,6 +64,8 @@ input::placeholder { color: #6f7a96; }
 .card.best, .card.new { border-color: var(--gold-deep); box-shadow: 0 0 0 1px var(--gold-deep), 0 8px 26px rgba(217, 173, 85, .12); }
 .card.new { animation: pop .5s ease-out; }
 @keyframes pop { from { transform: translateY(-8px); box-shadow: 0 0 0 3px var(--gold2); } }
+.card.maybe { border-style: dashed; }
+.card.maybe .badge { background: transparent; border-style: dashed; }
 .head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .ref { font: 600 19px var(--serif); color: var(--gold2); }
 .eng, .meta { color: var(--muted); font-size: 12px; }

@@ -117,6 +117,8 @@ document.addEventListener('click', async e => {
 
 // ---------------- live listening ----------------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const MAYBE_MIN_SCORE = 0.94;           // "Maybe" suggestions: at least this score...
+const MAYBE_MIN_LEAD = 0.035;           // ...and this far ahead of the next-best verse
 const REPEAT_WINDOW = 10 * 60 * 1000;   // same verse again within 10 min: move its card up, no duplicate
 const live = { on: false, rec: null, prev: '', prevHits: new Set(), recent: new Map(), lastBump: new Map(), queue: Promise.resolve(), wake: null };
 
@@ -249,21 +251,28 @@ async function processPhrase(text) {
       const ranked = await engine.rank(q, 15);
       for (const r of ranked) if (r.score >= need - 0.03) hits.add(r.i);
       const top = ranked[0];
-      if (!top || top.score < need || live.prevHits.has(top.i)) continue;
+      if (!top || live.prevHits.has(top.i)) continue;
+      // "Maybe": a misheard quote scores lower, but one verse still stands clearly ahead of the rest.
+      // Only for the newest phrase on its own, and not in Strict mode.
+      const lead = top.score - (ranked[1]?.score ?? 0);
+      const maybe = top.score < need && q === text && +$('#sens').value < 0.98
+        && top.score >= MAYBE_MIN_SCORE && lead >= MAYBE_MIN_LEAD;
+      if (top.score < need && !maybe) continue;
       if (recentlyShown(top.i)) { if (!repeat || top.score > repeat.score) repeat = { ...top, q }; }
-      else if (!best || top.score > best.score) best = { ...top, q, ranked };
+      else if (!best || top.score > best.score) best = { ...top, q, ranked, maybe };
     }
     if (best) {
-      const also = best.ranked.filter(r => r.i !== best.i && r.score >= best.score - 0.025 && r.score >= need - 0.03).slice(0, 10);
+      const also = best.maybe ? [] : best.ranked.filter(r => r.i !== best.i && r.score >= best.score - 0.025 && r.score >= need - 0.03).slice(0, 10);
       also.forEach(r => hits.add(r.i));
-      suggest(best.i, { heard: best.q, score: best.score, also, line });
+      suggest(best.i, { heard: best.q, score: best.score, also, line,
+                        badge: best.maybe ? `Maybe · ${matchPercent(best.score)}%` : null, maybe: best.maybe });
     } else if (repeat) bump(repeat.i, line);
   }
   live.prev = text;
   live.prevHits = hits;
 }
 
-function suggest(i, { heard, score = null, badge = null, also = [], line }) {
+function suggest(i, { heard, score = null, badge = null, also = [], line, maybe = false }) {
   if (recentlyShown(i)) { bump(i, line); return; }
   const now = Date.now();
   for (const j of [i, ...also.map(a => a.i)]) { live.recent.set(j, now); live.lastBump.set(j, now); }
@@ -280,6 +289,7 @@ function suggest(i, { heard, score = null, badge = null, also = [], line }) {
   box.querySelectorAll('.card.new').forEach(c => c.classList.remove('new'));
   box.insertAdjacentHTML('afterbegin', cardHtml(v, { extra, badge: badge ?? `${matchPercent(score)}% match` }));
   const card = box.firstElementChild;
+  if (maybe) card.classList.add('maybe');
   card.dataset.ids = [i, ...also.map(a => a.i)].join(' ');
   card.classList.add('new');
   line?.classList.add('hit');
