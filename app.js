@@ -120,7 +120,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const MAYBE_MIN_SCORE = 0.94;           // "Maybe" suggestions: at least this score...
 const MAYBE_MIN_LEAD = 0.035;           // ...and this far ahead of the next-best verse
 const REPEAT_WINDOW = 10 * 60 * 1000;   // same verse again within 10 min: move its card up, no duplicate
-const live = { on: false, rec: null, prev: '', prevHits: new Set(), recent: new Map(), lastBump: new Map(), queue: Promise.resolve(), wake: null };
+const live = { on: false, rec: null, hadAudio: false, restarts: 0, lastError: '', prev: '', prevHits: new Set(), recent: new Map(), lastBump: new Map(), queue: Promise.resolve(), wake: null };
 
 $('#lang').value = store.get('lang', 'fil-PH');
 $('#sens').value = store.get('sens', '0.965');
@@ -170,9 +170,16 @@ function showMicHelp(kind) {
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
-$('#mic').onclick = () => (live.on ? stopListening() : startListening());
+$('#mic').onclick = () => (live.on ? stopListening() : startListening(true));
 
-function startListening() {
+// Small status line under the button: what the phone's speech recognition is actually doing
+function diag(msg) {
+  const el = $('#diag');
+  el.hidden = false;
+  el.textContent = msg;
+}
+
+function startListening(fromTap = true) {
   if (!SR) return;
   $('#mic-help').hidden = true;
   live.on = true;
@@ -180,10 +187,14 @@ function startListening() {
   $('#mic-label').textContent = 'Stop listening';
   $('#heard-now').hidden = false; $('#interim').textContent = 'Listening…';
   navigator.wakeLock?.request('screen').then(w => { live.wake = w; }).catch(() => {});
+  if (fromTap) { live.hadAudio = false; live.restarts = 0; }
   const rec = new SR();
   rec.lang = $('#lang').value;
   rec.continuous = true;
   rec.interimResults = true;
+  rec.onstart = () => diag(`Status: started (${rec.lang})…`);
+  rec.onaudiostart = () => { live.hadAudio = true; diag('Status: microphone on, waiting for speech…'); };
+  rec.onspeechstart = () => diag('Status: hearing speech…');
   rec.onresult = e => {
     let interim = '';
     for (let k = e.resultIndex; k < e.results.length; k++) {
@@ -192,8 +203,18 @@ function startListening() {
       else interim += r[0].transcript;
     }
     $('#interim').textContent = interim || 'Listening…';
+    diag('Status: receiving words ✓');
   };
   rec.onerror = e => {
+    live.lastError = e.error;
+    if (e.error === 'no-speech' || e.error === 'aborted') return;  // silence or our own stop: keep going
+    if ((e.error === 'not-allowed' || e.error === 'service-not-allowed') && live.hadAudio && !fromTap) {
+      // iPhone: after a pause, Safari won't restart listening without a new tap. Not a permission problem.
+      diag('Status: paused by the phone after a silence. Tap “Start listening” to continue.');
+      stopListening();
+      return;
+    }
+    diag(`Status: stopped. The phone reported “${e.error}”${e.message ? ` (${e.message})` : ''}.`);
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
       logLine(`Listening stopped: ${e.error}`, 'sys');
       stopListening();
@@ -204,10 +225,55 @@ function startListening() {
       showMicHelp('network');
     }
   };
-  rec.onend = () => { if (live.on) setTimeout(() => { try { rec.start(); } catch { /* already started */ } }, 250); };
+  rec.onend = () => {
+    if (!live.on) return;
+    // The phone ends listening after a pause; start again (iPhone may refuse without a tap: handled in onerror)
+    if (++live.restarts > 50) { diag('Status: stopped after many restarts. Tap “Start listening” again.'); stopListening(); return; }
+    setTimeout(() => { if (live.on) startListening(false); }, 300);
+  };
   live.rec = rec;
-  try { rec.start(); } catch { /* ignore */ }
+  try { rec.start(); }
+  catch (err) { diag(`Status: could not start (${err.name || err}). Tap again.`); stopListening(); }
 }
+
+// "Test microphone": checks the microphone itself, separately from speech recognition
+$('#mic-test').onclick = async () => {
+  const out = $('#mic-test-result');
+  out.hidden = false;
+  if (!navigator.mediaDevices?.getUserMedia) { out.textContent = 'This browser cannot use the microphone here. On iPhone use Safari; on Android use Chrome.'; return; }
+  out.textContent = 'Testing… say something for 4 seconds.';
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (err) {
+    const why = { NotAllowedError: 'the microphone is blocked for this site or for the browser (see the steps below)',
+                  NotFoundError: 'no microphone was found', NotReadableError: 'another app is using the microphone (close calls or recorders)' }[err.name] || err.name;
+    out.textContent = `Microphone test failed: ${why}.`;
+    if (err.name === 'NotAllowedError') showMicHelp('blocked');
+    return;
+  }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const an = ctx.createAnalyser(); an.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(an);
+  const buf = new Float32Array(an.fftSize);
+  let peak = 0;
+  const t0 = performance.now();
+  await new Promise(done => {
+    const tick = () => {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0; for (const x of buf) sum += x * x;
+      const level = Math.min(1, Math.sqrt(sum / buf.length) * 12);
+      peak = Math.max(peak, level);
+      $('#mic-meter').style.width = `${Math.round(level * 100)}%`;
+      if (performance.now() - t0 < 4000) requestAnimationFrame(tick); else done();
+    };
+    tick();
+  });
+  stream.getTracks().forEach(t => t.stop()); ctx.close();
+  $('#mic-meter').style.width = '0%';
+  out.textContent = peak > 0.05
+    ? `Microphone works ✓ (it heard you). ${SR ? 'If listening still fails, the problem is the phone’s speech recognition: on iPhone turn on Settings → General → Keyboard → Enable Dictation, and use Safari (not the home-screen icon).' : 'But this browser has no speech recognition: on iPhone use Safari, on Android use Chrome.'}`
+    : 'The microphone opened but heard almost nothing. Check that nothing covers the mic, the phone isn’t on a Bluetooth headset, and speak closer.';
+};
 
 function stopListening() {
   live.on = false;

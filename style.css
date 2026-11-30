@@ -98,6 +98,10 @@ input::placeholder { color: #6f7a96; }
 .selects { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .selects label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .selects select { padding: 9px 10px; }
+.diag { font-size: 13px; color: var(--ink); background: rgba(7, 20, 48, .7); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; margin-top: 10px; }
+.mic-test-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.mic-meter { flex: 1; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.mic-meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold-deep), var(--gold2)); transition: width .08s; }
 .hint { color: var(--muted); font-size: 12.5px; margin: 10px 2px; }
 .heard-now { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--muted); padding: 8px 10px; margin-bottom: 10px;
              border: 1px dashed var(--line); border-radius: 12px; min-height: 38px; }
