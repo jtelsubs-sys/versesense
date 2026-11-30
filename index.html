@@ -54,8 +54,8 @@
       This browser can't do speech recognition. On Android use <b>Chrome</b>; on iPhone use <b>Safari</b>.
     </div>
     <div id="ios-home" class="notice" hidden>
-      <b>On iPhone, listening works in Safari, not from the home-screen icon.</b>
-      Apple blocks speech recognition for home-screen web apps. Typed search works fine here.
+      <b>Home-screen app on iPhone:</b> listening runs <b>on-device</b> here, because Apple blocks its own speech service in home-screen apps.
+      For faster listening with Apple's speech service, open VerseSense in Safari.
       <div class="notice-actions">
         <a id="open-safari" class="btn-gold link-btn" href="./#listen" target="_blank" rel="noopener">Open in Safari</a>
         <button id="copy-link" class="ghost" type="button">Copy link</button>
@@ -76,7 +76,15 @@
             <option value="0.965" selected>Normal</option>
             <option value="0.94">Loose</option>
           </select></label>
+        <label class="wide">Speech
+          <select id="engine">
+            <option value="auto">Auto (best for this phone)</option>
+            <option value="phone">Phone's speech service (fast, online)</option>
+            <option value="standard">On-device, Standard (77 MB, offline)</option>
+            <option value="accurate">On-device, Accurate (250 MB, slower)</option>
+          </select></label>
       </div>
+      <p class="hint" id="engine-note"></p>
       <div class="diag" id="diag" hidden></div>
       <div class="mic-test-row">
         <button id="mic-test" class="ghost" type="button">Test microphone</button>

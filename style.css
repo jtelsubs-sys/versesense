@@ -96,6 +96,7 @@ input::placeholder { color: #6f7a96; }
 .mic.on .mic-dot { animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: .25; } }
 .selects { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.selects label.wide { grid-column: 1 / -1; }
 .selects label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .selects select { padding: 9px 10px; }
 .diag { font-size: 13px; color: var(--ink); background: rgba(7, 20, 48, .7); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; margin-top: 10px; }

@@ -1,5 +1,6 @@
 // VerseSense mobile: screens, typed search and live listening.
 import { Engine, matchPercent } from './engine.js';
+import { OnDeviceListener } from './ondevice.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -124,9 +125,9 @@ const live = { on: false, rec: null, hadAudio: false, restarts: 0, lastError: ''
 
 $('#lang').value = store.get('lang', 'fil-PH');
 $('#sens').value = store.get('sens', '0.965');
-$('#lang').onchange = () => { store.set('lang', $('#lang').value); if (live.on) { stopListening(); startListening(); } };
+$('#lang').onchange = () => { store.set('lang', $('#lang').value); if (live.on) stopListening(); };
 $('#sens').onchange = () => store.set('sens', $('#sens').value);
-if (!SR) { $('#listen-unsupported').hidden = false; $('#mic').disabled = true; }
+if (!SR && !navigator.mediaDevices?.getUserMedia) { $('#listen-unsupported').hidden = false; $('#mic').disabled = true; }
 
 // ---- iPhone/iPad: speech recognition is blocked in web apps opened from the home screen ----
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -136,6 +137,28 @@ if (IOS && STANDALONE) {
   $('#ios-home').hidden = false;
   $('#open-safari').href = SITE_URL;
 }
+// ---- which speech-to-text to use ----
+// "phone": the phone's own speech service (fast, needs internet; blocked in iPhone home-screen apps)
+// "standard"/"accurate": Whisper running on the phone itself (works anywhere, offline, slower)
+$('#engine').value = store.get('engine', 'auto');
+$('#engine').onchange = () => { store.set('engine', $('#engine').value); if (live.on) { stopListening(); } explainEngine(); };
+function chosenEngine() {
+  const v = $('#engine').value;
+  if (v !== 'auto') return v;
+  return (!SR || (IOS && STANDALONE)) ? 'standard' : 'phone';
+}
+function explainEngine() {
+  const e = chosenEngine();
+  $('#engine-note').textContent = e === 'phone'
+    ? 'Using the phone’s speech service: fast, needs internet.'
+    : `Using on-device speech (${e === 'accurate' ? 'Accurate, about 250 MB' : 'Standard, about 77 MB'} the first time): works offline and in home-screen apps; a phrase takes a few seconds.`;
+}
+const ondev = new OnDeviceListener({
+  onText: text => { live.queue = live.queue.then(() => processPhrase(text)).catch(() => {}); },
+  onStatus: msg => diag(msg),
+  onLevel: lv => { $('#mic-meter').style.width = `${Math.round(lv * 100)}%`; },
+});
+
 $('#copy-link').onclick = async () => {
   try { await navigator.clipboard.writeText(SITE_URL); $('#copy-link').textContent = 'Link copied ✓'; }
   catch { $('#copy-link').textContent = SITE_URL; }
@@ -147,8 +170,8 @@ function showMicHelp(kind) {
   let html;
   if (kind === 'network') {
     html = '<b>Listening needs internet.</b> Your phone’s speech recognition works online. Connect to Wi-Fi or mobile data and tap Start listening again.';
-  } else if (IOS && STANDALONE) {
-    html = '<b>iPhone blocks listening in home-screen apps.</b> Open VerseSense in <b>Safari</b> to use Makinig (the buttons above). Typed search still works here.';
+  } else if (IOS && STANDALONE && kind === 'blocked') {
+    html = '<b>iPhone blocks the phone’s speech service in home-screen apps.</b> Set <b>Speech</b> to <b>On-device</b> (or Auto), or open VerseSense in <b>Safari</b>. Typed search still works here.';
   } else if (IOS) {
     html = `<b>The iPhone blocked the microphone or speech recognition.</b> Check these, then reload this page:
       <ol>
@@ -170,7 +193,27 @@ function showMicHelp(kind) {
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
-$('#mic').onclick = () => (live.on ? stopListening() : startListening(true));
+$('#mic').onclick = () => {
+  if (live.on) { stopListening(); return; }
+  const engine = chosenEngine();
+  if (engine === 'phone') startListening(true); else startOnDevice(engine);
+};
+
+async function startOnDevice(model) {
+  $('#mic-help').hidden = true;
+  live.on = true; live.mode = 'ondevice';
+  $('#mic').classList.add('on'); $('#mic').setAttribute('aria-pressed', 'true');
+  $('#mic-label').textContent = 'Stop listening';
+  $('#heard-now').hidden = false; $('#interim').textContent = 'Listening (on-device)…';
+  navigator.wakeLock?.request('screen').then(w => { live.wake = w; }).catch(() => {});
+  try {
+    await ondev.start({ model, language: $('#lang').value === 'en-US' ? 'english' : 'tagalog' });
+  } catch (err) {
+    stopListening();
+    diag(`Status: the microphone could not start (${err.name || err}).`);
+    if (err.name === 'NotAllowedError') showMicHelp('mic');
+  }
+}
 
 // Small status line under the button: what the phone's speech recognition is actually doing
 function diag(msg) {
@@ -182,7 +225,7 @@ function diag(msg) {
 function startListening(fromTap = true) {
   if (!SR) return;
   $('#mic-help').hidden = true;
-  live.on = true;
+  live.on = true; live.mode = 'phone';
   $('#mic').classList.add('on'); $('#mic').setAttribute('aria-pressed', 'true');
   $('#mic-label').textContent = 'Stop listening';
   $('#heard-now').hidden = false; $('#interim').textContent = 'Listening…';
@@ -277,6 +320,7 @@ $('#mic-test').onclick = async () => {
 
 function stopListening() {
   live.on = false;
+  if (live.mode === 'ondevice') ondev.stop();
   try { live.rec?.stop(); } catch { /* ignore */ }
   live.wake?.release?.().catch(() => {});
   $('#mic').classList.remove('on'); $('#mic').setAttribute('aria-pressed', 'false');
@@ -378,8 +422,9 @@ function bump(i, line) {
   line?.classList.add('hit');
 }
 
+explainEngine();
 showTab(location.hash === '#listen' ? 'listen' : store.get('tab', 'search'));
 boot();
 
 // Test hook, only on a local test server (never on the real website)
-if (location.hostname === '127.0.0.1') window.__test = { processPhrase, engine, showMicHelp };
+if (location.hostname === '127.0.0.1') window.__test = { processPhrase, engine, showMicHelp, ondev, live };

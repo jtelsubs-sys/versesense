@@ -1,7 +1,7 @@
 // VerseSense offline support: keeps the app, the Bible data and the AI library on the phone.
 // (The AI model itself is cached by the library in its own browser cache.)
-const VERSION = 'versesense-v4';
-const APP = ['./', 'index.html', 'style.css', 'app.js', 'engine.js', 'refs.js', 'manifest.webmanifest',
+const VERSION = 'versesense-v5';
+const APP = ['./', 'index.html', 'style.css', 'app.js', 'engine.js', 'refs.js', 'ondevice.js', 'asr-worker.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'data/meta.json'];
 // The big Bible data files (data/*.json, *.i8) are stored by the app itself (engine.js), not here.
 
