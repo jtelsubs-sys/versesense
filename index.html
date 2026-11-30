@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="tl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VerseSense</title>
+<meta name="description" content="Find Bible verses (Ang Dating Biblia) from words, phrases or paraphrases. Beyond words. Discover the Scripture.">
+<meta name="theme-color" content="#0a1a3c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VerseSense">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="icons/icon-192.png" alt="">
+    <div class="wordmark"><span class="name">Verse<b>Sense</b></span><span class="tag">Beyond words. Discover the Scripture.</span></div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button id="tab-search" role="tab" aria-selected="true" class="on">⌕ Hanapin</button>
+    <button id="tab-listen" role="tab" aria-selected="false">🎙 Makinig</button>
+  </nav>
+</header>
+
+<div id="loading" class="loading">
+  <div class="load-row"><span id="load-text">Loading the Bible…</span><span id="load-pct"></span></div>
+  <div class="load-bar"><i id="load-bar"></i></div>
+  <div class="load-note" id="load-note">First time only: about 40–60 MB download. After that VerseSense opens instantly, even offline.</div>
+</div>
+
+<main>
+  <!-- ---------- typed search ---------- -->
+  <section id="view-search">
+    <form id="search-form" autocomplete="off">
+      <input id="q" type="search" enterkeyhint="search" placeholder="hal. mahal ng Diyos ang mundo" aria-label="Search the Bible">
+      <button class="btn-gold" id="go">Hanapin</button>
+    </form>
+    <div class="status" id="status"></div>
+    <div id="results">
+      <div class="tips">
+        <p>Type a word, a phrase or a paraphrase in Tagalog, Taglish or English. Try:</p>
+        <p class="chips"><button class="chip">ang Panginoon ang aking pastol</button><button class="chip">love your neighbor as yourself</button><button class="chip">lahat ay nagkasala</button><button class="chip">Juan 3:16</button></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ---------- live listening ---------- -->
+  <section id="view-listen" hidden>
+    <div id="listen-unsupported" class="notice" hidden>
+      This browser can't do speech recognition. On Android use <b>Chrome</b>; on iPhone use <b>Safari</b>.
+    </div>
+    <div class="listen-controls">
+      <button id="mic" class="mic" aria-pressed="false"><span class="mic-dot"></span><span id="mic-label">Start listening</span></button>
+      <div class="selects">
+        <label>Language
+          <select id="lang">
+            <option value="fil-PH">Tagalog</option>
+            <option value="en-US">English</option>
+          </select></label>
+        <label>Sensitivity
+          <select id="sens">
+            <option value="0.99">Strict</option>
+            <option value="0.965" selected>Normal</option>
+            <option value="0.94">Loose</option>
+          </select></label>
+      </div>
+      <p class="hint">Uses your phone's microphone and its built-in speech recognition (needs internet). Verses pop up when someone cites or quotes the Bible. Please tell people you're listening.</p>
+    </div>
+    <div class="heard-now" id="heard-now" hidden><span class="dot"></span><span id="interim"></span></div>
+    <div id="suggestions"><div class="empty">Suggested verses appear here.</div></div>
+    <details class="transcript-box"><summary>What it heard</summary><div id="transcript"></div></details>
+  </section>
+</main>
+
+<footer class="foot">Ang Dating Biblia (1905) · KJV · runs on your phone</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

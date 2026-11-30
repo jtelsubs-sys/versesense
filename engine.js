@@ -1,0 +1,238 @@
+// VerseSense mobile search engine: runs entirely on the phone.
+// Meaning search (multilingual-e5-small in the browser) + keyword search + exact-wording bonus.
+import { RefDetector } from './refs.js';
+
+const MODEL = 'Xenova/multilingual-e5-small';
+const TRANSFORMERS = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+const KEYWORD_WEIGHT = 0.08;   // same blend as the PC version
+const EXACT_WEIGHT = 0.06;     // bonus for quoting a verse word-for-word
+const POOL = 60;               // candidates that get the exact-wording check
+
+// ---------- text normalization (same rules as the PC version) ----------
+export function normalizeTokens(text) {
+  const t = text.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’`\-]/g, '');
+  return (t.match(/[a-z]+/g) || []).map(w => w.replace(/iy/g, 'y').replace(/io/g, 'yo').replace(/ngl/g, 'nl').replace(/u/g, 'o'));
+}
+
+// Bible data is stored on the phone after the first download (Cache Storage), so it loads offline.
+const DATA_CACHE = 'versesense-data-v1';
+async function fetchWithProgress(url, onBytes) {
+  let cache = null;
+  try { cache = await caches.open(DATA_CACHE); } catch { /* storage blocked: just download */ }
+  const hit = cache && await cache.match(url);
+  if (hit) { const b = new Uint8Array(await hit.arrayBuffer()); onBytes?.(b.length); return b; }
+  const bytes = await download(url, onBytes);
+  cache?.put(url, new Response(bytes)).catch(() => {});
+  return bytes;
+}
+
+async function download(url, onBytes) {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Could not load ${url} (${res.status})`);
+  if (!res.body || !onBytes) return new Uint8Array(await res.arrayBuffer());
+  const reader = res.body.getReader();
+  const chunks = []; let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length; onBytes(value.length);
+  }
+  const out = new Uint8Array(got); let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out;
+}
+
+export class Engine {
+  constructor() {
+    this.ready = false;        // Bible data loaded (keyword search works)
+    this.modelReady = false;   // meaning search works
+  }
+
+  // Loads the Bible data. onProgress(fraction 0..1) for the data download.
+  async load(onProgress) {
+    const meta = await (await fetch('data/meta.json')).json();
+    const total = 9.5e6 + 2 * meta.count * meta.dims;  // rough, compressed transfers are smaller
+    let got = 0;
+    const tick = n => { got += n; onProgress?.(Math.min(1, got / total)); };
+    const [vbytes, a, k] = await Promise.all([
+      fetchWithProgress('data/verses.json', tick),
+      fetchWithProgress('data/adb.i8', tick),
+      fetchWithProgress('data/kjv.i8', tick),
+    ]);
+    const doc = JSON.parse(new TextDecoder().decode(vbytes));
+    this.books = doc.books;
+    this.verses = doc.verses;  // [book, chapter, verse, adb, kjv]
+    this.dims = meta.dims;
+    this.embA = new Int8Array(a.buffer, a.byteOffset, a.length);
+    this.embK = new Int8Array(k.buffer, k.byteOffset, k.length);
+    this.scaleA = 1 / meta.scale.adb;
+    this.scaleK = 1 / meta.scale.kjv;
+    this.index = new Map(this.verses.map((v, i) => [`${v[0]}:${v[1]}:${v[2]}`, i]));
+    this.refs = new RefDetector(this.books, this.index);
+    this._buildKeywordIndex();
+    this.ready = true;
+    onProgress?.(1);
+  }
+
+  // Loads the meaning model (about 118 MB the first time, then cached on the phone).
+  async loadModel(onProgress) {
+    const { pipeline, env } = await import(TRANSFORMERS);
+    env.allowLocalModels = false;
+    const files = {};
+    this.extractor = await pipeline('feature-extraction', MODEL, {
+      dtype: 'q8',
+      progress_callback: p => {
+        if (p.status === 'progress' && p.file) {
+          files[p.file] = [p.loaded || 0, p.total || 0];
+          const vals = Object.values(files);
+          const tot = vals.reduce((s, f) => s + f[1], 0);
+          if (tot) onProgress?.(vals.reduce((s, f) => s + f[0], 0) / tot);
+        }
+      },
+    });
+    await this.extractor('query: warm up', { pooling: 'mean', normalize: true });
+    this.modelReady = true;
+    onProgress?.(1);
+  }
+
+  _buildKeywordIndex() {
+    const postings = new Map();
+    const lens = new Float32Array(this.verses.length);
+    this.tokens = new Array(this.verses.length);
+    this.verses.forEach((v, i) => {
+      const adb = normalizeTokens(v[3]), kjv = normalizeTokens(v[4]);
+      this.tokens[i] = [adb, kjv];
+      const counts = new Map();
+      for (const w of adb.concat(kjv)) counts.set(w, (counts.get(w) || 0) + 1);
+      lens[i] = adb.length + kjv.length;
+      for (const [w, c] of counts) {
+        let p = postings.get(w);
+        if (!p) postings.set(w, p = []);
+        p.push(i, c);
+      }
+    });
+    let sum = 0; for (const l of lens) sum += l;
+    this.avgLen = sum / lens.length;
+    this.lens = lens;
+    this.postings = postings;
+    const n = this.verses.length;
+    this.idf = new Map([...postings].map(([w, p]) => [w, Math.log(1 + (n - p.length / 2 + 0.5) / (p.length / 2 + 0.5))]));
+  }
+
+  _bm25(query) {
+    const scores = new Float32Array(this.verses.length);
+    const k1 = 1.4, b = 0.75;
+    for (const w of new Set(normalizeTokens(query))) {
+      const idf = this.idf.get(w);
+      if (!idf || idf < 1) continue;           // skip unknown and very common words
+      const p = this.postings.get(w);
+      for (let j = 0; j < p.length; j += 2) {
+        const i = p[j], tf = p[j + 1];
+        scores[i] += idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * this.lens[i] / this.avgLen));
+      }
+    }
+    let max = 0; for (const s of scores) if (s > max) max = s;
+    if (max > 0) for (let i = 0; i < scores.length; i++) scores[i] /= max;
+    return scores;
+  }
+
+  // Longest unbroken run of the query's words found in the verse, as a share of the query (0..1)
+  _exactRun(qTokens, i) {
+    if (qTokens.length < 3) return 0;
+    let best = 0;
+    for (const t of this.tokens[i]) {
+      let prev = new Uint16Array(t.length + 1);
+      for (const a of qTokens) {
+        const cur = new Uint16Array(t.length + 1);
+        for (let j = 1; j <= t.length; j++) if (a === t[j - 1]) { cur[j] = prev[j - 1] + 1; if (cur[j] > best) best = cur[j]; }
+        prev = cur;
+      }
+    }
+    return best >= 3 ? best / qTokens.length : 0;
+  }
+
+  async _embed(query) {
+    const out = await this.extractor('query: ' + query, { pooling: 'mean', normalize: true });
+    return out.data;
+  }
+
+  // Ranked [{i, score}] for a query: score ~0.85 (weak) .. 1.1 (word-for-word quote)
+  async rank(query, keep = 30) {
+    const kw = this._bm25(query);
+    const n = this.verses.length;
+    const hybrid = new Float32Array(n);
+    if (this.modelReady) {
+      const q = await this._embed(query);
+      const d = this.dims, A = this.embA, K = this.embK, sa = this.scaleA, sk = this.scaleK;
+      for (let i = 0, o = 0; i < n; i++, o += d) {
+        let x = 0, y = 0;
+        for (let j = 0; j < d; j++) { x += A[o + j] * q[j]; y += K[o + j] * q[j]; }
+        hybrid[i] = Math.max(x * sa, y * sk) + KEYWORD_WEIGHT * kw[i];
+      }
+    } else {
+      hybrid.set(kw);  // keyword-only until the meaning model has loaded
+    }
+    const pool = topIndices(hybrid, POOL);
+    const qt = normalizeTokens(query);
+    const weight = this.modelReady ? EXACT_WEIGHT : 0.5;
+    const ranked = pool.map(i => ({ i, score: hybrid[i] + weight * this._exactRun(qt, i) }));
+    ranked.sort((a, b) => b.score - a.score);
+    return ranked.slice(0, keep);
+  }
+
+  // Typed search: up to 5 results, more when several verses share the same wording
+  async search(query) {
+    query = query.trim();
+    if (!query) return { results: [], same: 0 };
+    const ref = this.refs.typed(query);
+    if (ref !== undefined) return { results: [this.verse(ref, null)], same: 0, reference: true };
+    const ranked = await this.rank(query);
+    if (!ranked.length || ranked[0].score <= 0) return { results: [], same: 0 };
+    const same = this.modelReady ? samePhraseGroup(ranked) : [];
+    const take = Math.max(5, Math.min(same.length, 12));
+    return { results: ranked.slice(0, take).map(r => this.verse(r.i, r.score)), same: same.length };
+  }
+
+  verse(i, score) {
+    const [b, c, v, adb, kjv] = this.verses[i];
+    return { id: i, ref: `${this.books[b - 1][0]} ${c}:${v}`, eng_ref: `${this.books[b - 1][1]} ${c}:${v}`, adb, kjv,
+             match: score === null ? null : matchPercent(score), score };
+  }
+
+  context(i, span = 3) {
+    const [b, c] = this.verses[i];
+    const out = [];
+    for (let j = Math.max(0, i - span); j <= Math.min(this.verses.length - 1, i + span); j++) {
+      const v = this.verses[j];
+      if (v[0] === b && v[1] === c) out.push({ verse: v[2], adb: v[3], current: j === i });
+    }
+    return out;
+  }
+}
+
+// Verses whose score is close to the best: the same saying found in several places
+export function samePhraseGroup(ranked, max = 12) {
+  const best = ranked[0].score;
+  return ranked.slice(0, max).filter(r => r.score >= best - 0.02 && r.score >= 0.955);
+}
+
+// Display percentage: 0.88 or less = 0%, a word-for-word quote = 100%
+export function matchPercent(score) {
+  return Math.round(100 * Math.min(1, Math.max(0, (score - 0.88) / 0.14)));
+}
+
+function topIndices(scores, k) {
+  const idx = [];
+  let min = -Infinity;
+  for (let i = 0; i < scores.length; i++) {
+    const s = scores[i];
+    if (idx.length < k) { idx.push(i); if (idx.length === k) { idx.sort((a, b) => scores[b] - scores[a]); min = scores[idx[k - 1]]; } }
+    else if (s > min) {
+      let p = k - 1;
+      while (p > 0 && scores[idx[p - 1]] < s) { idx[p] = idx[p - 1]; p--; }
+      idx[p] = i; min = scores[idx[k - 1]];
+    }
+  }
+  if (idx.length < k) idx.sort((a, b) => scores[b] - scores[a]);
+  return idx;
+}
