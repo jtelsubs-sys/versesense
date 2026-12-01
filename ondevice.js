@@ -76,8 +76,8 @@ function resample(input, fromRate) {
 
 export class OnDeviceListener {
   // callbacks: onText(text), onStatus(message), onLevel(0..1)
-  constructor({ onText, onStatus, onLevel }) {
-    this.onText = onText; this.onStatus = onStatus; this.onLevel = onLevel;
+  constructor({ onText, onStatus, onLevel, t = k => k }) {
+    this.onText = onText; this.onStatus = onStatus; this.onLevel = onLevel; this.t = t;
     this.ready = false; this.model = null; this.language = 'tagalog';
     this.queue = []; this.busy = false; this.running = false;
   }
@@ -112,20 +112,20 @@ export class OnDeviceListener {
     clearTimeout(this.check);
     this.check = setTimeout(() => {
       if (!this.running) return;
-      if (!this.frames) this.onStatus(`Problem: no sound is reaching VerseSense (audio is “${this.ctx.state}”). Tap Stop listening, then Start listening again.`);
-      else if (this.peak < 0.05) this.onStatus('Microphone is on but hears only silence. Speak closer, or check that no Bluetooth headset is connected.');
-      else if (this.ready) this.onStatus('Status: on-device listening, sound is coming in ✓ (waiting for a pause to read the phrase)');
+      if (!this.frames) this.onStatus(this.t('od_nosound', { s: this.ctx.state }));
+      else if (this.peak < 0.05) this.onStatus(this.t('od_silence'));
+      else if (this.ready) this.onStatus(this.t('od_sound_ok'));
     }, 5000);
     const id = MODELS[model]?.id || MODELS.standard.id;
     if (!this.ready || this.model !== id) {
       this.ready = false; this.model = id;
-      this.onStatus('Loading the on-device speech model…');
-      const off = onProgress('asr', v => this.onStatus(`Downloading the on-device speech model (first time only)… ${Math.round(v * 100)}%`));
+      this.onStatus(this.t('od_loading'));
+      const off = onProgress('asr', v => this.onStatus(this.t('od_download', { p: Math.round(v * 100) })));
       try { await call('loadAsr', { model: id, language: this.language }); }
       finally { off(); }
       this.ready = true;
     }
-    this.onStatus('Status: on-device listening, waiting for speech…');
+    this.onStatus(this.t('od_waiting'));
     this._pump();
   }
 
@@ -163,11 +163,11 @@ export class OnDeviceListener {
     try {
       const r = await call('transcribe', { audio, language: this.language }, [audio.buffer]);
       if (r.text && !isNoise(r.text)) {
-        this.onStatus(`Status: on-device ✓ (last phrase took ${(r.ms / 1000).toFixed(1)} s)`);
+        this.onStatus(this.t('od_ok', { s: (r.ms / 1000).toFixed(1) }));
         this.onText(r.text);
       }
     } catch (err) {
-      this.onStatus(`Status: on-device speech error: ${err.message}`);
+      this.onStatus(this.t('od_error', { e: err.message }));
     } finally {
       this.busy = false;
       this._pump();

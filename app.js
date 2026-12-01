@@ -1,6 +1,7 @@
 // VerseSense mobile: screens, typed search and live listening.
 import { Engine, matchPercent } from './engine.js';
 import { OnDeviceListener } from './ondevice.js';
+import { t, apply as applyLang, mountToggles, getLang } from './i18n.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -11,7 +12,7 @@ const store = {
 };
 
 // Safety net: if an old saved page screen got mixed with newer program files, reload once so they match
-if (['#engine', '#mic-test', '#diag'].some(sel => !$(sel))) {
+if (['#engine', '#mic-test', '#diag', '#view-history', '#new-session'].some(sel => !$(sel))) {
   let tried = false;
   try { tried = sessionStorage.getItem('vs-reloaded') === '1'; sessionStorage.setItem('vs-reloaded', '1'); } catch { /* ignore */ }
   if (!tried) { location.reload(); throw new Error('VerseSense: reloading to load matching files'); }
@@ -26,44 +27,45 @@ if (navigator.serviceWorker?.controller) {
 
 // ---------------- tabs ----------------
 function showTab(name) {
-  for (const t of ['search', 'listen']) {
-    $(`#view-${t}`).hidden = t !== name;
-    $(`#tab-${t}`).classList.toggle('on', t === name);
-    $(`#tab-${t}`).setAttribute('aria-selected', String(t === name));
+  for (const v of ['search', 'listen', 'history']) {
+    $(`#view-${v}`).hidden = v !== name;
+    $(`#tab-${v}`).classList.toggle('on', v === name);
+    $(`#tab-${v}`).setAttribute('aria-selected', String(v === name));
   }
-  store.set('tab', name);
+  if (name === 'history') showHistoryList();
+  if (name !== 'history') store.set('tab', name);
 }
 $('#tab-search').onclick = () => showTab('search');
 $('#tab-listen').onclick = () => showTab('listen');
+$('#tab-history').onclick = () => showTab('history');
 
 // ---------------- loading ----------------
-function setLoading(text, frac, note) {
+// text and note are keys from i18n.js (so they switch language too)
+function setLoading(textKey, frac, noteKey) {
   $('#loading').hidden = false;
-  $('#load-text').textContent = text;
+  $('#load-text').dataset.i18n = textKey; $('#load-text').textContent = t(textKey);
   $('#load-pct').textContent = frac == null ? '' : `${Math.round(frac * 100)}%`;
   $('#load-bar').style.width = `${Math.round((frac ?? 0) * 100)}%`;
-  if (note !== undefined) $('#load-note').textContent = note;
+  if (noteKey !== undefined) { $('#load-note').dataset.i18n = noteKey; $('#load-note').textContent = t(noteKey); }
 }
 
 async function boot() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  setLoading('Loading the Bible…', 0);
+  setLoading('load_bible', 0);
   try {
-    await engine.load(f => setLoading('Loading the Bible…', f));
+    await engine.load(f => setLoading('load_bible', f));
   } catch (e) {
-    setLoading('Could not load the Bible data. Check your internet connection and reload the page.', 0, String(e.message || e));
+    setLoading('load_fail', 0, 'load_fail');
     return;
   }
-  setLoading('Loading the meaning search (first time about 118 MB)…', 0,
-    'Keyword search already works. Meaning search (paraphrases, English → Tagalog) turns on when this finishes.');
+  setLoading('load_model', 0, 'load_model_note');
   if ($('#q').value.trim()) runSearch($('#q').value);
   try {
-    await engine.loadModel(f => setLoading('Loading the meaning search (first time about 118 MB)…', f));
+    await engine.loadModel(f => setLoading('load_model', f));
     $('#loading').hidden = true;
     if ($('#q').value.trim()) runSearch($('#q').value);
   } catch (e) {
-    setLoading('Meaning search could not load, so only keyword search works right now.', 0,
-      'Check your internet connection and reload the page to try again.');
+    setLoading('load_model_fail', 0, 'load_model_fail_note');
   }
 }
 
@@ -73,29 +75,31 @@ async function runSearch(q) {
   if (!q.trim() || !engine.ready) return;
   const my = ++seq;
   const t0 = performance.now();
-  $('#status').textContent = 'Hinahanap…';
+  $('#status').textContent = t('searching');
   const r = await engine.search(q);
   if (my !== seq) return;
   const ms = Math.round(performance.now() - t0);
-  const mode = engine.modelReady ? '' : ' · keyword search only (meaning search still loading)';
-  const same = r.same > 1 ? `${r.same} verses have the same or similar wording, most accurate first · ` : '';
-  $('#status').textContent = r.results.length ? `${same}${ms} ms${mode}` : 'Walang nahanap. Try other words.';
+  const mode = engine.modelReady ? '' : t('keyword_only');
+  const same = r.same > 1 ? t('same', { n: r.same }) : '';
+  $('#status').textContent = r.results.length ? `${same}${ms} ms${mode}` : t('none');
   $('#results').innerHTML = r.results.map((v, n) => cardHtml(v, { best: n === 0 && v.match !== null })).join('');
 }
 
+// badge: [key, vars] from i18n.js, or nothing (then the match % is shown)
 function cardHtml(v, { best = false, extra = '', badge = null } = {}) {
-  const b = badge ?? (v.match === null ? '' : `${v.match}%`);
+  const [bk, bv] = badge || [];
+  const b = bk ? `<span class="badge" ${i18nAttrs(bk, bv)}>${esc(t(bk, bv))}</span>` : (v.match === null ? '' : `<span class="badge">${v.match}%</span>`);
   return `
   <div class="card ${best ? 'best' : ''}" data-id="${v.id}">
     <div class="head"><span class="ref">${esc(v.ref)}</span><span class="eng">${esc(v.eng_ref)}</span>
-      ${b ? `<span class="badge">${esc(b)}</span>` : ''}</div>
+      ${b}</div>
     <p class="text">${esc(v.adb)}</p>
     <p class="kjv">KJV: ${esc(v.kjv)}</p>
     ${extra}
     <div class="actions">
-      <button class="ghost" data-act="copy">Kopyahin</button>
-      <button class="ghost" data-act="ctx">Konteksto</button>
-      <button class="ghost" data-act="kjv">English</button>
+      <button class="ghost" data-act="copy" data-i18n="copy">${t('copy')}</button>
+      <button class="ghost" data-act="ctx" data-i18n="context">${t('context')}</button>
+      <button class="ghost" data-act="kjv" data-i18n="english">${t('english')}</button>
     </div>
   </div>`;
 }
@@ -117,9 +121,9 @@ document.addEventListener('click', async e => {
   else if (act === 'copy' || act === 'copy-alt') {
     const box = act === 'copy' ? card : b.closest('.alt');
     const text = `${box.querySelector('.ref, .alt-ref').textContent} — ${box.querySelector('.text, .alt-text').textContent}`;
-    try { await navigator.clipboard.writeText(text); b.textContent = 'Nakopya ✓'; }
-    catch { const r = document.createRange(); r.selectNodeContents(box.querySelector('.text, .alt-text')); getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = 'Selected'; }
-    setTimeout(() => { b.textContent = 'Kopyahin'; }, 1500);
+    try { await navigator.clipboard.writeText(text); b.textContent = t('copied'); }
+    catch { const r = document.createRange(); r.selectNodeContents(box.querySelector('.text, .alt-text')); getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = t('selected'); }
+    setTimeout(() => { b.textContent = t('copy'); }, 1500);
   } else if (act === 'ctx') {
     const open = card.querySelector('.ctx');
     if (open) { open.remove(); return; }
@@ -132,13 +136,18 @@ document.addEventListener('click', async e => {
 
 // ---------------- live listening ----------------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const MAYBE_MIN_SCORE = 0.94;           // "Maybe" suggestions: at least this score...
-const MAYBE_MIN_LEAD = 0.035;           // ...and this far ahead of the next-best verse
+const MAYBE_MIN_SCORE = 0.93;           // "Maybe" suggestions: at least this score...
+const MAYBE_MIN_LEAD = 0.04;            // ...and this far ahead of the next-best verse
+const MIN_WORDS = 3;                    // phrases this long or longer are checked for quotes/paraphrases
+// Everyday filler words: a short phrase made mostly of these ("wait lang po", "ready na ba kayo") is just talk
+const FILLER = new Set('po opo lang naman ba na yung nga sige okay ok yes oo hindi wait ready sorry teka ano eh ah uh um kasi din rin pala talaga diba ha hm hmm yeah yup nope mm'.split(' '));
+const fillerHeavy = q => { const w = q.toLowerCase().split(/\s+/).map(x => x.replace(/[.,!?;:"']/g, '')).filter(Boolean); return w.length < 8 && w.filter(x => FILLER.has(x)).length * 2 >= w.length; };
 const REPEAT_WINDOW = 10 * 60 * 1000;   // same verse again within 10 min: move its card up, no duplicate
 const live = { on: false, rec: null, hadAudio: false, restarts: 0, lastError: '', prev: '', prevHits: new Set(), recent: new Map(), lastBump: new Map(), queue: Promise.resolve(), wake: null };
 
 $('#lang').value = store.get('lang', 'fil-PH');
-$('#sens').value = store.get('sens', '0.965');
+$('#sens').value = store.get('sens', '0.955');
+if (!$('#sens').value) $('#sens').value = '0.955';   // an older saved setting that no longer exists
 $('#lang').onchange = () => { store.set('lang', $('#lang').value); if (live.on) stopListening(); };
 $('#sens').onchange = () => store.set('sens', $('#sens').value);
 if (!SR && !navigator.mediaDevices?.getUserMedia) { $('#listen-unsupported').hidden = false; $('#mic').disabled = true; }
@@ -155,11 +164,10 @@ function chosenEngine() {
 }
 function explainEngine() {
   const e = chosenEngine();
-  $('#engine-note').textContent = e === 'phone'
-    ? 'Using the phone’s speech service: fast, needs internet.'
-    : `Using on-device speech (${{ light: 'Light, about 40 MB', standard: 'Standard, about 77 MB', accurate: 'Accurate, about 250 MB' }[e]} the first time): works offline; a phrase takes a few seconds.`;
+  $('#engine-note').textContent = e === 'phone' ? t('note_phone') : t('note_device', { size: t('size_' + e) });
 }
 const ondev = new OnDeviceListener({
+  t,
   onText: text => { live.queue = live.queue.then(() => processPhrase(text)).catch(() => {}); },
   onStatus: msg => diag(msg),
   onLevel: lv => { $('#mic-meter').style.width = `${Math.round(lv * 100)}%`; },
@@ -168,18 +176,8 @@ const ondev = new OnDeviceListener({
 // Clear, phone-specific help when the microphone or speech recognition is blocked
 function showMicHelp(kind) {
   const box = $('#mic-help');
-  let html;
-  if (kind === 'network') {
-    html = '<b>Listening needs internet.</b> Your phone’s speech recognition works online. Connect to Wi-Fi or mobile data and tap Start listening again.';
-  } else {
-    html = `<b>The microphone is blocked for this site.</b> Check these, then reload this page:
-      <ol>
-        <li>Tap the icon left of the web address → <b>Permissions</b> (or Site settings) → <b>Microphone → Allow</b>.</li>
-        <li>Phone <b>Settings → Apps → Chrome → Permissions → Microphone → Allow only while using the app</b>.</li>
-        <li>Make sure the <b>Google</b> app is installed and allowed to use the microphone (Chrome uses it for speech).</li>
-      </ol>`;
-  }
-  box.innerHTML = html;
+  box.dataset.i18nHtml = kind === 'network' ? 'help_net' : 'help_blocked';
+  box.innerHTML = t(box.dataset.i18nHtml);
   box.hidden = false;
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -194,14 +192,14 @@ async function startOnDevice(model) {
   $('#mic-help').hidden = true;
   live.on = true; live.mode = 'ondevice';
   $('#mic').classList.add('on'); $('#mic').setAttribute('aria-pressed', 'true');
-  $('#mic-label').textContent = 'Stop listening';
-  $('#heard-now').hidden = false; $('#interim').textContent = 'Listening (on-device)…';
+  setMicLabel('stop_listening');
+  $('#heard-now').hidden = false; $('#interim').textContent = t('listening_device');
   navigator.wakeLock?.request('screen').then(w => { live.wake = w; }).catch(() => {});
   try {
     await ondev.start({ model, language: $('#lang').value === 'en-US' ? 'english' : 'tagalog' });
   } catch (err) {
     stopListening();
-    diag(`Status: the microphone could not start (${err.name || err}).`);
+    diag(t('st_mic_fail', { e: err.name || err }));
     if (err.name === 'NotAllowedError') showMicHelp('mic');
   }
 }
@@ -218,17 +216,17 @@ function startListening(fromTap = true) {
   $('#mic-help').hidden = true;
   live.on = true; live.mode = 'phone';
   $('#mic').classList.add('on'); $('#mic').setAttribute('aria-pressed', 'true');
-  $('#mic-label').textContent = 'Stop listening';
-  $('#heard-now').hidden = false; $('#interim').textContent = 'Listening…';
+  setMicLabel('stop_listening');
+  $('#heard-now').hidden = false; $('#interim').textContent = t('listening');
   navigator.wakeLock?.request('screen').then(w => { live.wake = w; }).catch(() => {});
   if (fromTap) { live.hadAudio = false; live.restarts = 0; }
   const rec = new SR();
   rec.lang = $('#lang').value;
   rec.continuous = true;
   rec.interimResults = true;
-  rec.onstart = () => diag(`Status: started (${rec.lang})…`);
-  rec.onaudiostart = () => { live.hadAudio = true; diag('Status: microphone on, waiting for speech…'); };
-  rec.onspeechstart = () => diag('Status: hearing speech…');
+  rec.onstart = () => diag(t('st_started', { l: rec.lang }));
+  rec.onaudiostart = () => { live.hadAudio = true; diag(t('st_mic_on')); };
+  rec.onspeechstart = () => diag(t('st_hearing'));
   rec.onresult = e => {
     let interim = '';
     for (let k = e.resultIndex; k < e.results.length; k++) {
@@ -236,25 +234,25 @@ function startListening(fromTap = true) {
       if (r.isFinal) { const text = r[0].transcript.trim(); if (text) live.queue = live.queue.then(() => processPhrase(text)).catch(() => {}); }
       else interim += r[0].transcript;
     }
-    $('#interim').textContent = interim || 'Listening…';
-    diag('Status: receiving words ✓');
+    $('#interim').textContent = interim || t('listening');
+    diag(t('st_words'));
   };
   rec.onerror = e => {
     live.lastError = e.error;
     if (e.error === 'no-speech' || e.error === 'aborted') return;  // silence or our own stop: keep going
     if ((e.error === 'not-allowed' || e.error === 'service-not-allowed') && live.hadAudio && !fromTap) {
       // Some phones won't restart listening after a pause without a new tap. Not a permission problem.
-      diag('Status: paused by the phone after a silence. Tap “Start listening” to continue.');
+      diag(t('st_paused'));
       stopListening();
       return;
     }
-    diag(`Status: stopped. The phone reported “${e.error}”${e.message ? ` (${e.message})` : ''}.`);
+    diag(t('st_stopped', { e: e.error + (e.message ? ` (${e.message})` : '') }));
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
-      logLine(`Listening stopped: ${e.error}`, 'sys');
+      logLine(t('log_stopped', { e: e.error }), 'sys');
       stopListening();
       showMicHelp('blocked');
     } else if (e.error === 'network') {
-      logLine('Speech recognition needs an internet connection.', 'sys');
+      logLine(t('log_net'), 'sys');
       stopListening();
       showMicHelp('network');
     }
@@ -262,26 +260,25 @@ function startListening(fromTap = true) {
   rec.onend = () => {
     if (!live.on) return;
     // The phone ends listening after a pause; start again (some phones refuse without a tap: handled in onerror)
-    if (++live.restarts > 50) { diag('Status: stopped after many restarts. Tap “Start listening” again.'); stopListening(); return; }
+    if (++live.restarts > 50) { diag(t('st_restarts')); stopListening(); return; }
     setTimeout(() => { if (live.on) startListening(false); }, 300);
   };
   live.rec = rec;
   try { rec.start(); }
-  catch (err) { diag(`Status: could not start (${err.name || err}). Tap again.`); stopListening(); }
+  catch (err) { diag(t('st_cant_start', { e: err.name || err })); stopListening(); }
 }
 
 // "Test microphone": checks the microphone itself, separately from speech recognition
 $('#mic-test').onclick = async () => {
   const out = $('#mic-test-result');
   out.hidden = false;
-  if (!navigator.mediaDevices?.getUserMedia) { out.textContent = 'This browser cannot use the microphone here. Please use Chrome.'; return; }
-  out.textContent = 'Testing… say something for 4 seconds.';
+  if (!navigator.mediaDevices?.getUserMedia) { out.textContent = t('mt_nobrowser'); return; }
+  out.textContent = t('mt_testing');
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
   catch (err) {
-    const why = { NotAllowedError: 'the microphone is blocked for this site or for the browser (see the steps below)',
-                  NotFoundError: 'no microphone was found', NotReadableError: 'another app is using the microphone (close calls or recorders)' }[err.name] || err.name;
-    out.textContent = `Microphone test failed: ${why}.`;
+    const why = { NotAllowedError: t('mt_blocked'), NotFoundError: t('mt_nomic'), NotReadableError: t('mt_busy') }[err.name] || err.name;
+    out.textContent = t('mt_failed', { why });
     if (err.name === 'NotAllowedError') showMicHelp('blocked');
     return;
   }
@@ -304,9 +301,7 @@ $('#mic-test').onclick = async () => {
   });
   stream.getTracks().forEach(t => t.stop()); ctx.close();
   $('#mic-meter').style.width = '0%';
-  out.textContent = peak > 0.05
-    ? `Microphone works ✓ (it heard you). ${SR ? 'If listening still fails, the problem is the phone’s speech recognition: make sure the Google app is installed and up to date, or set Speech to On-device.' : 'But this browser has no speech recognition: please use Chrome, or set Speech to On-device.'}`
-    : 'The microphone opened but heard almost nothing. Check that nothing covers the mic, the phone isn’t on a Bluetooth headset, and speak closer.';
+  out.textContent = peak > 0.05 ? t('mt_ok') + t(SR ? 'mt_ok_sr' : 'mt_ok_nosr') : t('mt_silent');
 };
 
 function stopListening() {
@@ -315,9 +310,10 @@ function stopListening() {
   try { live.rec?.stop(); } catch { /* ignore */ }
   live.wake?.release?.().catch(() => {});
   $('#mic').classList.remove('on'); $('#mic').setAttribute('aria-pressed', 'false');
-  $('#mic-label').textContent = 'Start listening';
+  setMicLabel('start_listening');
   $('#heard-now').hidden = true;
 }
+function setMicLabel(key) { $('#mic-label').dataset.i18n = key; $('#mic-label').textContent = t(key); }
 
 function logLine(text, cls = '') {
   const box = $('#transcript');
@@ -326,6 +322,7 @@ function logLine(text, cls = '') {
   p.innerHTML = `<span class="t">${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>`;
   p.append(document.createTextNode(text));
   box.append(p);
+  if (!cls) { session.transcript.push({ time: clock(), text }); saveSession(); }
   return p;
 }
 
@@ -336,17 +333,17 @@ async function processPhrase(text) {
   if (!engine.ready || words(text) < 2) return;
   const line = logLine(text);
   const hits = new Set();
-  const need = +$('#sens').value + (words(text) < 8 ? 0.015 : 0);  // short phrases need a stronger match
+  const need = +$('#sens').value;
 
   // 1) spoken references: "Juan 3:16", "John chapter three verse sixteen"
   for (const r of engine.refs.find(`${live.prev} ${text}`)) {
     hits.add(r.index);
-    if (!live.prevHits.has(r.index)) suggest(r.index, { heard: r.said, badge: 'Reference heard', line });
+    if (!live.prevHits.has(r.index)) suggest(r.index, { heard: r.said, badge: ['ref_heard'], how: 'reference', line });
   }
 
   // 2) quotes and paraphrases: this phrase alone, and joined with the previous one
   if (engine.modelReady) {
-    const tries = [text, live.prev ? `${live.prev} ${text}` : ''].filter(q => q && words(q) >= 5);
+    const tries = [text, live.prev ? `${live.prev} ${text}` : ''].filter(q => q && words(q) >= MIN_WORDS && !fillerHeavy(q));
     let best = null, repeat = null;
     for (const q of tries) {
       const ranked = await engine.rank(q, 15);
@@ -356,7 +353,7 @@ async function processPhrase(text) {
       // "Maybe": a misheard quote scores lower, but one verse still stands clearly ahead of the rest.
       // Only for the newest phrase on its own, and not in Strict mode.
       const lead = top.score - (ranked[1]?.score ?? 0);
-      const maybe = top.score < need && q === text && +$('#sens').value < 0.98
+      const maybe = top.score < need && q === text && +$('#sens').value < 0.98 && words(text) >= 4
         && top.score >= MAYBE_MIN_SCORE && lead >= MAYBE_MIN_LEAD;
       if (top.score < need && !maybe) continue;
       if (recentlyShown(top.i)) { if (!repeat || top.score > repeat.score) repeat = { ...top, q }; }
@@ -365,17 +362,17 @@ async function processPhrase(text) {
     if (best) {
       const also = best.maybe ? [] : best.ranked.filter(r => r.i !== best.i && r.score >= best.score - 0.025 && r.score >= need - 0.03).slice(0, 10);
       also.forEach(r => hits.add(r.i));
-      suggest(best.i, { heard: best.q, score: best.score, also, line,
-                        badge: best.maybe ? `Maybe · ${matchPercent(best.score)}%` : null, maybe: best.maybe });
+      suggest(best.i, { heard: best.q, score: best.score, also, line, how: best.maybe ? 'maybe' : 'quote',
+                        badge: best.maybe ? ['maybe', { m: matchPercent(best.score) }] : ['match', { m: matchPercent(best.score) }], maybe: best.maybe });
     } else if (repeat) bump(repeat.i, line);
-    else if (words(text) >= 2 && words(text) < 5) {
+    else if (words(text) >= 2 && words(text) < 5 && !fillerHeavy(text)) {
       // 3) Short famous phrases ("Jesus wept", "Pray without ceasing"): only when the words appear
       //    word for word in a few verses, so everyday short chatter can't trigger anything.
       const exact = engine.shortPhraseVerses(text).filter(i => !live.prevHits.has(i));
       exact.forEach(i => hits.add(i));
       if (exact.length) {
         if (exact.every(i => recentlyShown(i))) bump(exact[0], line);
-        else suggest(exact[0], { heard: text, badge: 'Exact words', also: exact.slice(1).map(i => ({ i, score: null })), line });
+        else suggest(exact[0], { heard: text, badge: ['exact'], how: 'exact', also: exact.slice(1).map(i => ({ i, score: null })), line });
       }
     }
   }
@@ -383,28 +380,31 @@ async function processPhrase(text) {
   live.prevHits = hits;
 }
 
-function suggest(i, { heard, score = null, badge = null, also = [], line, maybe = false }) {
+function suggest(i, { heard, score = null, badge = null, how = 'quote', also = [], line, maybe = false }) {
   if (recentlyShown(i)) { bump(i, line); return; }
   const now = Date.now();
   for (const j of [i, ...also.map(a => a.i)]) { live.recent.set(j, now); live.lastBump.set(j, now); }
   const v = engine.verse(i, score);
   const alsoHtml = !also.length ? '' : `
-    <div class="also"><div class="also-title">Same or similar wording also in ${also.length} other verse${also.length > 1 ? 's' : ''}, most accurate first:</div>
+    <div class="also"><div class="also-title" ${i18nAttrs('also', { n: also.length })}>${esc(t('also', { n: also.length }))}</div>
     ${also.map(a => { const x = engine.verse(a.i, a.score); return `
       <div class="alt"><div class="head"><span class="alt-ref">${esc(x.ref)}</span><span class="eng">${esc(x.eng_ref)}</span>
-        <span class="eng">${x.match === null ? "" : x.match + "%"}</span><button class="ghost" data-act="copy-alt" style="margin-left:auto;padding:1px 9px;font-size:12px">Kopyahin</button></div>
+        <span class="eng">${x.match === null ? "" : x.match + "%"}</span><button class="ghost" data-act="copy-alt" data-i18n="copy" style="margin-left:auto;padding:1px 9px;font-size:12px">${t('copy')}</button></div>
         <p class="alt-text">${esc(x.adb)}</p><p class="kjv">KJV: ${esc(x.kjv)}</p></div>`; }).join('')}</div>`;
-  const extra = `<div class="heard">Narinig: “${esc(heard)}”</div><div class="again meta" hidden></div>${alsoHtml}`;
+  const extra = `<div class="heard" ${i18nAttrs('heard', { t: heard })}>${esc(t('heard', { t: heard }))}</div><div class="again meta" hidden></div>${alsoHtml}`;
   const box = $('#suggestions');
   if (box.querySelector('.empty')) box.innerHTML = '';
   box.querySelectorAll('.card.new').forEach(c => c.classList.remove('new'));
-  box.insertAdjacentHTML('afterbegin', cardHtml(v, { extra, badge: badge ?? `${matchPercent(score)}% match` }));
+  box.insertAdjacentHTML('afterbegin', cardHtml(v, { extra, badge: badge ?? ['match', { m: matchPercent(score) }] }));
   const card = box.firstElementChild;
   if (maybe) card.classList.add('maybe');
   card.dataset.ids = [i, ...also.map(a => a.i)].join(' ');
   card.classList.add('new');
   line?.classList.add('hit');
   navigator.vibrate?.(40);
+  session.verses.push({ i, ref: v.ref, eng_ref: v.eng_ref, adb: v.adb, kjv: v.kjv, heard, how, time: clock(),
+                        match: score === null ? null : matchPercent(score), also: also.map(a => engine.verse(a.i, null).ref) });
+  saveSession();
 }
 
 function bump(i, line) {
@@ -415,7 +415,10 @@ function bump(i, line) {
   card.dataset.times = (+card.dataset.times || 1) + 1;
   const again = card.querySelector('.again');
   again.hidden = false;
-  again.textContent = `Narinig ulit (×${card.dataset.times})`;
+  again.dataset.i18n = 'heard_again'; again.dataset.i18nVars = JSON.stringify({ n: card.dataset.times });
+  again.textContent = t('heard_again', { n: card.dataset.times });
+  const rec = session.verses.find(x => card.dataset.ids.split(' ').includes(String(x.i)));
+  if (rec) { rec.again = (rec.again || 0) + 1; saveSession(); }
   document.querySelectorAll('#suggestions .card.new').forEach(c => c.classList.remove('new'));
   $('#suggestions').prepend(card);
   void card.offsetWidth;
@@ -423,9 +426,98 @@ function bump(i, line) {
   line?.classList.add('hit');
 }
 
+// ---------------- sessions and history (kept on this phone) ----------------
+const SESS_KEY = 'vs-sessions', MAX_SESSIONS = 60;
+const clock = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const newSession = () => ({ id: Date.now().toString(36), started: Date.now(), verses: [], transcript: [] });
+let session = newSession();
+function loadSessions() { try { return JSON.parse(localStorage.getItem(SESS_KEY) || '[]'); } catch { return []; } }
+function saveSession() {
+  if (!session.verses.length && !session.transcript.length) return;   // nothing happened: don't keep it
+  const list = loadSessions().filter(x => x.id !== session.id);
+  list.unshift(session);
+  try { localStorage.setItem(SESS_KEY, JSON.stringify(list.slice(0, MAX_SESSIONS))); } catch { /* storage full or blocked */ }
+}
+function i18nAttrs(key, vars) { return `data-i18n="${key}" data-i18n-vars='${esc(JSON.stringify(vars || {}))}'`; }
+
+// New session: the current one is already saved in History; start with an empty screen
+$('#new-session').onclick = () => {
+  saveSession();
+  session = newSession();
+  live.prev = ''; live.prevHits = new Set(); live.recent.clear(); live.lastBump.clear();
+  $('#suggestions').innerHTML = `<div class="empty" data-i18n="empty_suggest">${esc(t('empty_suggest'))}</div>`;
+  $('#transcript').innerHTML = '';
+  const toast = $('#toast'); toast.textContent = t('session_saved'); toast.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { toast.hidden = true; }, 4000);
+};
+
+let viewing = null;   // the history session being viewed, or null for the list
+function when(ms) {
+  return new Date(ms).toLocaleString(getLang() === 'tl' ? 'fil-PH' : 'en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+function showHistoryList() {
+  viewing = null;
+  const list = loadSessions();
+  $('#history').innerHTML = !list.length ? `<div class="empty">${esc(t('hist_empty'))}</div>` : list.map(x => `
+    <button class="card session" data-sid="${esc(x.id)}">
+      <div class="head"><span class="ref">${esc(when(x.started))}</span>
+        ${x.id === session.id ? `<span class="eng">${esc(t('hist_now'))}</span>` : ''}
+        <span class="badge">${esc(t('hist_verses', { n: x.verses.length }))}</span></div>
+      <div class="eng">${esc(x.verses.slice(0, 6).map(v => v.ref).join(' · '))}${x.verses.length > 6 ? ' …' : ''}</div>
+    </button>`).join('');
+}
+function showHistorySession(id) {
+  const x = loadSessions().find(y => y.id === id);
+  if (!x) return showHistoryList();
+  viewing = x;
+  $('#history').innerHTML = `
+    <div class="hist-bar"><button class="ghost" id="h-back">${esc(t('hist_back'))}</button><b>${esc(when(x.started))}</b></div>
+    <div class="hist-bar">
+      ${x.verses.length ? `<button class="ghost" id="h-copy">${esc(t('hist_copy_all'))}</button>` : ''}
+      <button class="ghost danger" id="h-del">${esc(t('hist_delete'))}</button>
+      <span id="h-confirm" hidden>${esc(t('hist_confirm'))} <button class="ghost danger" id="h-yes">${esc(t('hist_yes'))}</button> <button class="ghost" id="h-no">${esc(t('hist_no'))}</button></span>
+    </div>
+    ${x.verses.map(v => `
+      <div class="card">
+        <div class="head"><span class="ref">${esc(v.ref)}</span><span class="eng">${esc(v.eng_ref)} · ${esc(v.time)}${v.again ? ' · ' + esc(t('hist_again', { n: v.again })) : ''}</span></div>
+        <p class="text">${esc(v.adb)}</p><p class="kjv">KJV: ${esc(v.kjv)}</p>
+        <div class="heard">${esc(t('heard', { t: v.heard }))}</div>
+        ${v.also?.length ? `<div class="eng">+ ${esc(v.also.join(', '))}</div>` : ''}
+        <div class="actions"><button class="ghost" data-act="copy">${esc(t('copy'))}</button><button class="ghost" data-act="kjv">${esc(t('english'))}</button></div>
+      </div>`).join('') || `<div class="empty">${esc(t('hist_no_verses'))}</div>`}
+    <details class="transcript-box"><summary>${esc(t('what_heard'))} (${x.transcript.length})</summary>
+      ${x.transcript.map(l => `<p><span class="t">${esc(l.time)}</span>${esc(l.text)}</p>`).join('')}</details>`;
+  window.scrollTo(0, 0);
+}
+$('#history').addEventListener('click', async e => {
+  const card = e.target.closest('.session');
+  if (card) return showHistorySession(card.dataset.sid);
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'h-back') return showHistoryList();
+  if (b.id === 'h-del') { $('#h-confirm').hidden = false; return; }
+  if (b.id === 'h-no') { $('#h-confirm').hidden = true; return; }
+  if (b.id === 'h-yes') {
+    try { localStorage.setItem(SESS_KEY, JSON.stringify(loadSessions().filter(y => y.id !== viewing.id))); } catch { /* ignore */ }
+    if (viewing.id === session.id) session = newSession();
+    return showHistoryList();
+  }
+  if (b.id === 'h-copy') {
+    try { await navigator.clipboard.writeText(viewing.verses.map(v => `${v.ref} — ${v.adb}`).join('\n\n')); b.textContent = t('copied'); } catch { /* ignore */ }
+    setTimeout(() => { b.textContent = t('hist_copy_all'); }, 1500);
+  }
+});
+
+// Switching English/Tagalog: re-label everything, redraw what depends on language
+document.addEventListener('vs-lang', () => {
+  explainEngine();
+  if (!$('#view-history').hidden) (viewing ? showHistorySession(viewing.id) : showHistoryList());
+  if ($('#q').value.trim() && engine.ready) runSearch($('#q').value);
+});
+
+mountToggles();
 explainEngine();
 showTab(location.hash === '#listen' ? 'listen' : store.get('tab', 'search'));
 boot();
 
 // Test hook, only on a local test server (never on the real website)
-if (location.hostname === '127.0.0.1') window.__test = { processPhrase, engine, showMicHelp, ondev, live };
+if (location.hostname === '127.0.0.1') window.__test = { processPhrase, engine, showMicHelp, ondev, live, getSession: () => session };
