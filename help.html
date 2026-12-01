@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="tl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VerseSense · How to use</title>
+<meta name="description" content="How to install and use VerseSense on Android and iPhone.">
+<meta name="theme-color" content="#0a1a3c">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<style>
+  .guide { padding-bottom: 30px; }
+  .guide h1 { font: 600 24px/1.2 var(--serif); color: #f6efe0; margin: 18px 0 4px; }
+  .guide .lead { color: var(--muted); margin: 0 0 14px; }
+  .jump { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
+  .jump a { text-decoration: none; }
+  .guide section { background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid var(--line); border-radius: 16px;
+                   padding: 4px 16px 14px; margin: 14px 0; }
+  .guide h2 { font: 600 19px var(--serif); color: var(--gold2); margin: 14px 0 6px; }
+  .guide h3 { font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--gold); margin: 16px 0 6px; }
+  .guide ol, .guide ul { padding-left: 22px; margin: 6px 0; }
+  .guide li { margin: 6px 0; line-height: 1.5; }
+  .guide b { color: #f6efe0; }
+  .path { display: inline; background: rgba(7, 20, 48, .7); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 14px; white-space: normal; }
+  .tip { border-left: 3px solid var(--gold-deep); padding: 4px 0 4px 10px; color: var(--muted); font-size: 14px; margin: 10px 0; }
+  .back { display: inline-flex; margin-top: 12px; text-decoration: none; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .cmp th, .cmp td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .cmp th { color: var(--gold); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./" style="text-decoration:none">
+    <img src="icons/icon-192.png" alt="">
+    <div class="wordmark"><span class="name">Verse<b>Sense</b></span><span class="tag">Beyond words. Discover the Scripture.</span></div>
+  </a>
+</header>
+
+<main class="guide">
+  <h1>How to use VerseSense</h1>
+  <p class="lead">Find Bible verses (Ang Dating Biblia, with KJV English) from words, phrases or paraphrases, by typing or by listening.</p>
+  <div class="jump">
+    <a class="chip" href="#android">Android</a>
+    <a class="chip" href="#iphone">iPhone</a>
+    <a class="chip" href="#problems">If something doesn't work</a>
+  </div>
+
+  <!-- ======================= ANDROID ======================= -->
+  <section id="android">
+    <h2>Android</h2>
+    <p>Works best in <b>Google Chrome</b>. Android's speech recognition understands <b>Tagalog and English</b>, so listening works well here.</p>
+
+    <h3>1 · Open and install</h3>
+    <ol>
+      <li>Open <b>Chrome</b> and go to <span class="path">jtelsubs-sys.github.io/versesense</span></li>
+      <li>Wait for the loading bar at the top to finish. The first time it downloads about <b>40–60 MB</b>, so use Wi-Fi. After that it opens instantly.</li>
+      <li>Tap Chrome's menu <b>⋮</b> (top right) → <b>Install app</b> or <b>Add to Home screen</b> → <b>Install</b>.</li>
+      <li>A <b>VerseSense</b> icon appears on your home screen. Open it from there next time.</li>
+    </ol>
+
+    <h3>2 · Search by typing (Hanapin)</h3>
+    <ol>
+      <li>Type a word, phrase or paraphrase in Tagalog, Taglish or English, e.g. <i>mahal ng Diyos ang mundo</i>, or a reference like <i>Juan 3:16</i>.</li>
+      <li>Results show the closest verses, most accurate first. Buttons: <b>Kopyahin</b> (copy), <b>Konteksto</b> (verses around it), <b>English</b> (KJV).</li>
+    </ol>
+    <p class="tip">Typed search works even without internet after the first visit.</p>
+
+    <h3>3 · Listen (Makinig)</h3>
+    <ol>
+      <li>Tap <b>Makinig</b>.</li>
+      <li>Set <b>Language</b> to the speaker's language: <b>Tagalog</b> or <b>English</b>.</li>
+      <li>Leave <b>Speech</b> on <b>Auto</b>. On Android this uses Google's speech recognition: fast, but it needs internet.</li>
+      <li>Tap <b>Start listening</b>. When Chrome asks to use your microphone, tap <b>Allow</b>.</li>
+      <li>Hold the phone near the speaker. When someone cites or quotes a verse, a card pops up within 1–2 seconds after they pause.</li>
+    </ol>
+    <ul>
+      <li><b>Sensitivity:</b> <b>Loose</b> shows more suggestions; <b>Strict</b> only sure matches. A dashed <b>Maybe</b> card means a likely match when a word was misheard.</li>
+      <li><b>No internet?</b> Set <b>Speech</b> to <b>On-device, Standard</b> (77 MB download once). It works offline, but takes a few seconds per phrase.</li>
+      <li>Please tell the people around you that VerseSense is listening.</li>
+    </ul>
+
+    <h3>If the microphone is blocked on Android</h3>
+    <ol>
+      <li>In Chrome on the VerseSense page: tap the icon <b>left of the web address</b> → <b>Permissions</b> (or <b>Site settings</b>) → <b>Microphone</b> → <b>Allow</b>.</li>
+      <li>Phone <span class="path">Settings → Apps → Chrome → Permissions → Microphone</span> → <b>Allow only while using the app</b>.</li>
+      <li>Make sure the <b>Google</b> app is installed and updated (Chrome uses it for speech): <span class="path">Settings → Apps → Google → Permissions → Microphone → Allow</span>.</li>
+      <li>Close VerseSense completely and open it again. Use <b>Test microphone</b> in Makinig to check.</li>
+    </ol>
+    <p class="tip">Samsung Internet and other browsers may not support listening. Use Chrome.</p>
+  </section>
+
+  <!-- ======================= IPHONE ======================= -->
+  <section id="iphone">
+    <h2>iPhone</h2>
+    <h3>Open and install</h3>
+    <ol>
+      <li>Open <b>Safari</b> and go to <span class="path">jtelsubs-sys.github.io/versesense</span>. Wait for loading to finish (use Wi-Fi the first time).</li>
+      <li>To add the icon: tap <b>Share</b> → <b>Add to Home Screen</b> → <b>Add</b>.</li>
+    </ol>
+    <h3>Listening on iPhone</h3>
+    <ul>
+      <li><b>Typed search</b> works everywhere, also offline.</li>
+      <li>Apple's speech service works only <b>in Safari</b>, not from the home-screen icon, and Apple's dictation may not support Tagalog. In Safari, set <b>Speech</b> to <b>Phone's speech service</b> for English.</li>
+      <li>From the home-screen icon, listening uses <b>On-device</b> speech. Some iPhones run out of memory for it; if the app closes or the screen goes black, use typed search or Safari instead.</li>
+      <li>Turn on <span class="path">Settings → General → Keyboard → Enable Dictation</span> and allow the microphone: <span class="path">Settings → Apps → Safari → Microphone → Allow</span>.</li>
+    </ul>
+  </section>
+
+  <!-- ======================= PROBLEMS ======================= -->
+  <section id="problems">
+    <h2>If something doesn't work</h2>
+    <ul>
+      <li><b>The page looks old or a button does nothing:</b> close VerseSense completely (swipe it away) and open it again. Updates install on the next visit.</li>
+      <li><b>Stuck loading:</b> check your internet connection and reload. The first visit needs internet.</li>
+      <li><b>Listening hears nothing:</b> tap <b>Test microphone</b>. Disconnect Bluetooth headphones, speak closer, and read the status line under the button; it says what the phone reports.</li>
+      <li><b>Zoom call on the same phone:</b> a phone app can't hear sound from other apps. Play the call on another device or a speaker, and hold VerseSense near it.</li>
+    </ul>
+    <h3>Phone vs. computer</h3>
+    <div class="scroll">
+      <table class="cmp">
+        <tr><th></th><th>Phone (this website)</th><th>Computer (VerseSense for Windows)</th></tr>
+        <tr><td>Paraphrase accuracy</td><td>Good</td><td>Best (larger AI model)</td></tr>
+        <tr><td>Listens to Zoom on the same device</td><td>No</td><td>Yes</td></tr>
+        <tr><td>Install</td><td>Open the link</td><td>Setup pack, 15–60 min</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <a class="btn-gold back link-btn" href="./">← Back to VerseSense</a>
+</main>
+<footer class="foot">Ang Dating Biblia (1905) · KJV · runs on your phone</footer>
+</body>
+</html>

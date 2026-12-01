@@ -121,3 +121,6 @@ input::placeholder { color: #6f7a96; }
 #transcript .hit { background: var(--hl); border-radius: 4px; color: var(--ink); }
 .foot { color: #6f7a96; font-size: 11.5px; text-align: center; padding: 18px 0 24px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.help-link { color: var(--gold2); font-size: 13px; font-weight: 600; }
+.hint a { color: var(--gold2); }
