@@ -143,29 +143,21 @@ $('#lang').onchange = () => { store.set('lang', $('#lang').value); if (live.on) 
 $('#sens').onchange = () => store.set('sens', $('#sens').value);
 if (!SR && !navigator.mediaDevices?.getUserMedia) { $('#listen-unsupported').hidden = false; $('#mic').disabled = true; }
 
-// ---- iPhone/iPad: speech recognition is blocked in web apps opened from the home screen ----
-const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const STANDALONE = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const SITE_URL = new URL('./#listen', location.href).href;
-if (IOS && STANDALONE) {
-  $('#ios-home').hidden = false;
-  $('#open-safari').href = SITE_URL;
-}
 // ---- which speech-to-text to use ----
-// "phone": the phone's own speech service (fast, needs internet; blocked in iPhone home-screen apps)
+// "phone": the phone's own speech service (fast, needs internet)
 // "standard"/"accurate": Whisper running on the phone itself (works anywhere, offline, slower)
 $('#engine').value = store.get('engine', 'auto');
 $('#engine').onchange = () => { store.set('engine', $('#engine').value); if (live.on) { stopListening(); } explainEngine(); };
 function chosenEngine() {
   const v = $('#engine').value;
   if (v !== 'auto') return v;
-  return (!SR || (IOS && STANDALONE)) ? 'standard' : 'phone';
+  return SR ? 'phone' : 'standard';
 }
 function explainEngine() {
   const e = chosenEngine();
   $('#engine-note').textContent = e === 'phone'
     ? 'Using the phone’s speech service: fast, needs internet.'
-    : `Using on-device speech (${{ light: 'Light, about 40 MB', standard: 'Standard, about 77 MB', accurate: 'Accurate, about 250 MB' }[e]} the first time): works offline and in home-screen apps; a phrase takes a few seconds.`;
+    : `Using on-device speech (${{ light: 'Light, about 40 MB', standard: 'Standard, about 77 MB', accurate: 'Accurate, about 250 MB' }[e]} the first time): works offline; a phrase takes a few seconds.`;
 }
 const ondev = new OnDeviceListener({
   onText: text => { live.queue = live.queue.then(() => processPhrase(text)).catch(() => {}); },
@@ -173,27 +165,12 @@ const ondev = new OnDeviceListener({
   onLevel: lv => { $('#mic-meter').style.width = `${Math.round(lv * 100)}%`; },
 });
 
-$('#copy-link').onclick = async () => {
-  try { await navigator.clipboard.writeText(SITE_URL); $('#copy-link').textContent = 'Link copied ✓'; }
-  catch { $('#copy-link').textContent = SITE_URL; }
-};
-
 // Clear, phone-specific help when the microphone or speech recognition is blocked
 function showMicHelp(kind) {
   const box = $('#mic-help');
   let html;
   if (kind === 'network') {
     html = '<b>Listening needs internet.</b> Your phone’s speech recognition works online. Connect to Wi-Fi or mobile data and tap Start listening again.';
-  } else if (IOS && STANDALONE && kind === 'blocked') {
-    html = '<b>iPhone blocks the phone’s speech service in home-screen apps.</b> Set <b>Speech</b> to <b>On-device</b> (or Auto), or open VerseSense in <b>Safari</b>. Typed search still works here.';
-  } else if (IOS) {
-    html = `<b>The iPhone blocked the microphone or speech recognition.</b> Check these, then reload this page:
-      <ol>
-        <li><b>Settings → General → Keyboard → Enable Dictation</b>: turn it on.</li>
-        <li><b>Settings → Apps → Safari → Microphone</b>: set to <b>Ask</b> or <b>Allow</b>. (Older iOS: Settings → Safari → Microphone.)</li>
-        <li>In Safari on this page: tap <b>aA</b> in the address bar → <b>Website Settings → Microphone → Allow</b>.</li>
-        <li>If Screen Time is on: <b>Settings → Screen Time → Content &amp; Privacy Restrictions → Microphone → Allow Changes</b>.</li>
-      </ol>`;
   } else {
     html = `<b>The microphone is blocked for this site.</b> Check these, then reload this page:
       <ol>
@@ -266,7 +243,7 @@ function startListening(fromTap = true) {
     live.lastError = e.error;
     if (e.error === 'no-speech' || e.error === 'aborted') return;  // silence or our own stop: keep going
     if ((e.error === 'not-allowed' || e.error === 'service-not-allowed') && live.hadAudio && !fromTap) {
-      // iPhone: after a pause, Safari won't restart listening without a new tap. Not a permission problem.
+      // Some phones won't restart listening after a pause without a new tap. Not a permission problem.
       diag('Status: paused by the phone after a silence. Tap “Start listening” to continue.');
       stopListening();
       return;
@@ -284,7 +261,7 @@ function startListening(fromTap = true) {
   };
   rec.onend = () => {
     if (!live.on) return;
-    // The phone ends listening after a pause; start again (iPhone may refuse without a tap: handled in onerror)
+    // The phone ends listening after a pause; start again (some phones refuse without a tap: handled in onerror)
     if (++live.restarts > 50) { diag('Status: stopped after many restarts. Tap “Start listening” again.'); stopListening(); return; }
     setTimeout(() => { if (live.on) startListening(false); }, 300);
   };
@@ -297,7 +274,7 @@ function startListening(fromTap = true) {
 $('#mic-test').onclick = async () => {
   const out = $('#mic-test-result');
   out.hidden = false;
-  if (!navigator.mediaDevices?.getUserMedia) { out.textContent = 'This browser cannot use the microphone here. On iPhone use Safari; on Android use Chrome.'; return; }
+  if (!navigator.mediaDevices?.getUserMedia) { out.textContent = 'This browser cannot use the microphone here. Please use Chrome.'; return; }
   out.textContent = 'Testing… say something for 4 seconds.';
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
@@ -328,7 +305,7 @@ $('#mic-test').onclick = async () => {
   stream.getTracks().forEach(t => t.stop()); ctx.close();
   $('#mic-meter').style.width = '0%';
   out.textContent = peak > 0.05
-    ? `Microphone works ✓ (it heard you). ${SR ? 'If listening still fails, the problem is the phone’s speech recognition: on iPhone turn on Settings → General → Keyboard → Enable Dictation, and use Safari (not the home-screen icon).' : 'But this browser has no speech recognition: on iPhone use Safari, on Android use Chrome.'}`
+    ? `Microphone works ✓ (it heard you). ${SR ? 'If listening still fails, the problem is the phone’s speech recognition: make sure the Google app is installed and up to date, or set Speech to On-device.' : 'But this browser has no speech recognition: please use Chrome, or set Speech to On-device.'}`
     : 'The microphone opened but heard almost nothing. Check that nothing covers the mic, the phone isn’t on a Bluetooth headset, and speak closer.';
 };
 

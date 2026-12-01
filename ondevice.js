@@ -1,5 +1,5 @@
 // On-device listening: microphone -> phrase cutting -> Whisper (in the shared ml-worker.js) -> text.
-// Works in home-screen apps on iPhone (where Apple's speech service is blocked) and offline.
+// Works offline and on phones without a built-in speech service.
 
 import { call, onProgress } from './ml.js';
 
@@ -85,8 +85,8 @@ export class OnDeviceListener {
   // Must be called from a tap (the phone only opens the microphone after a tap)
   async start({ model = 'standard', language = 'tagalog' } = {}) {
     this.language = language;
-    // iPhone rule: audio must be switched on in the same instant as the tap, before anything is awaited.
-    // Otherwise Safari keeps it silently paused and no sound ever arrives.
+    // Audio is switched on in the same instant as the tap, before anything is awaited:
+    // some browsers otherwise keep it silently paused and no sound ever arrives.
     const Ctx = window.AudioContext || window.webkitAudioContext;
     this.ctx = new Ctx();
     const resumed = this.ctx.resume();
