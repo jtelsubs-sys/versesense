@@ -200,6 +200,38 @@ export class Engine {
   }
 }
 
+// Everyday church words that alone shouldn't trigger a verse ("amen amen", "praise God")
+const COMMON_CHURCH_WORDS = new Set(normalizeTokens(
+  'amen hallelujah alleluia praise lord god jesus christ dios diyos panginoon hesus jesucristo salamat siya nawa'));
+
+// For 2-4 word phrases ("Jesus wept", "Ang Dios ay pagibig"): verses containing the phrase word for word.
+// Returns [] when the phrase is too common (in more than 4 verses, or only everyday church words).
+Engine.prototype.shortPhraseVerses = function (query, maxHits = 4) {
+  const q = normalizeTokens(query);
+  if (q.length < 2 || q.length > 4) return [];
+  if (!q.some(w => (this.idf.get(w) || 0) >= 4 && !COMMON_CHURCH_WORDS.has(w))) return [];
+  // verses that contain every word (start from the rarest word)
+  const lists = q.map(w => this.postings.get(w));
+  if (lists.some(p => !p)) return [];
+  lists.sort((a, b) => a.length - b.length);
+  let cand = new Set(); for (let j = 0; j < lists[0].length; j += 2) cand.add(lists[0][j]);
+  for (const p of lists.slice(1)) {
+    const has = new Set(); for (let j = 0; j < p.length; j += 2) if (cand.has(p[j])) has.add(p[j]);
+    cand = has;
+  }
+  const found = [];
+  for (const i of [...cand].sort((a, b) => a - b)) {
+    for (const text of [this.verses[i][3], this.verses[i][4]]) {
+      const t = normalizeTokens(text);
+      let ok = false;
+      for (let k = 0; k + q.length <= t.length && !ok; k++) ok = q.every((w, n) => t[k + n] === w);
+      if (ok) { found.push(i); break; }
+    }
+    if (found.length > maxHits) return [];
+  }
+  return found;
+};
+
 // Verses whose score is close to the best: the same saying found in several places
 export function samePhraseGroup(ranked, max = 12) {
   const best = ranked[0].score;

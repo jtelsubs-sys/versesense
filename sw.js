@@ -1,6 +1,6 @@
 // VerseSense offline support: keeps the app and the AI library on the phone so it opens offline.
 // (The Bible data is stored by engine.js; the AI models are cached by the AI library itself.)
-const VERSION = 'versesense-v8';
+const VERSION = 'versesense-v9';
 const APP = ['./', 'index.html', 'style.css', 'app.js', 'engine.js', 'refs.js', 'ondevice.js', 'ml.js', 'ml-worker.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'data/meta.json'];
 

@@ -391,6 +391,16 @@ async function processPhrase(text) {
       suggest(best.i, { heard: best.q, score: best.score, also, line,
                         badge: best.maybe ? `Maybe · ${matchPercent(best.score)}%` : null, maybe: best.maybe });
     } else if (repeat) bump(repeat.i, line);
+    else if (words(text) >= 2 && words(text) < 5) {
+      // 3) Short famous phrases ("Jesus wept", "Pray without ceasing"): only when the words appear
+      //    word for word in a few verses, so everyday short chatter can't trigger anything.
+      const exact = engine.shortPhraseVerses(text).filter(i => !live.prevHits.has(i));
+      exact.forEach(i => hits.add(i));
+      if (exact.length) {
+        if (exact.every(i => recentlyShown(i))) bump(exact[0], line);
+        else suggest(exact[0], { heard: text, badge: 'Exact words', also: exact.slice(1).map(i => ({ i, score: null })), line });
+      }
+    }
   }
   live.prev = text;
   live.prevHits = hits;
@@ -405,7 +415,7 @@ function suggest(i, { heard, score = null, badge = null, also = [], line, maybe 
     <div class="also"><div class="also-title">Same or similar wording also in ${also.length} other verse${also.length > 1 ? 's' : ''}, most accurate first:</div>
     ${also.map(a => { const x = engine.verse(a.i, a.score); return `
       <div class="alt"><div class="head"><span class="alt-ref">${esc(x.ref)}</span><span class="eng">${esc(x.eng_ref)}</span>
-        <span class="eng">${x.match}%</span><button class="ghost" data-act="copy-alt" style="margin-left:auto;padding:1px 9px;font-size:12px">Kopyahin</button></div>
+        <span class="eng">${x.match === null ? "" : x.match + "%"}</span><button class="ghost" data-act="copy-alt" style="margin-left:auto;padding:1px 9px;font-size:12px">Kopyahin</button></div>
         <p class="alt-text">${esc(x.adb)}</p><p class="kjv">KJV: ${esc(x.kjv)}</p></div>`; }).join('')}</div>`;
   const extra = `<div class="heard">Narinig: “${esc(heard)}”</div><div class="again meta" hidden></div>${alsoHtml}`;
   const box = $('#suggestions');
