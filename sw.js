@@ -1,7 +1,8 @@
 // VerseSense offline support: keeps the app and the AI library on the phone so it opens offline.
 // (The Bible data is stored by engine.js; the AI models are cached by the AI library itself.)
-const VERSION = 'versesense-v12';
-const APP = ['./', 'index.html', 'style.css', 'app.js', 'engine.js', 'refs.js', 'i18n.js', 'ondevice.js', 'ml.js', 'ml-worker.js', 'manifest.webmanifest', 'help.html',
+const VERSION = 'versesense-v13';
+const APP = ['./', 'index.html', 'style.css', 'app.js', 'engine.js', 'refs.js', 'i18n.js', 'ondevice.js', 'ml.js', 'ml-worker.js', 'manifest.webmanifest', 'help.html', 'theme.js',
+  'icons/mark-dark.png', 'icons/mark-light.png', 'icons/logo-dark.png', 'icons/logo-light.png',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'data/meta.json'];
 
 self.addEventListener('install', e => {

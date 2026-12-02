@@ -52,6 +52,10 @@ const S = {
     hist_now: 'current', hist_copy_all: 'Copy all verses', hist_delete: 'Delete this session', hist_confirm: 'Delete this session for good?',
     hist_yes: 'Yes, delete', hist_no: 'Cancel', hist_no_verses: 'No verses were suggested in this session.', hist_again: 'heard again {n}×',
     ui_lang: 'Interface language',
+    seek: 'Seek', seek_d: 'Find Scripture beyond exact words.', listen: 'Listen', listen_d: 'Recognize Scripture through spoken words.',
+    discover: 'Discover', discover_d: 'Explore and connect with biblical passages.',
+    philosophy: 'Technology is the instrument, but Scripture remains the foundation.',
+    appearance: 'Appearance', th_dark: 'Midnight Gold', th_light: 'Ivory Gold', th_system: 'System',
   },
   tl: {
     tab_search: '⌕ Hanapin', tab_listen: '🎙 Makinig', tab_history: '🕘 Kasaysayan',
@@ -104,6 +108,10 @@ const S = {
     hist_now: 'kasalukuyan', hist_copy_all: 'Kopyahin lahat ng talata', hist_delete: 'Burahin ang session na ito', hist_confirm: 'Burahin nang tuluyan ang session na ito?',
     hist_yes: 'Oo, burahin', hist_no: 'Huwag', hist_no_verses: 'Walang iminungkahing talata sa session na ito.', hist_again: 'narinig ulit nang {n}×',
     ui_lang: 'Wika ng interface',
+    seek: 'Hanapin', seek_d: 'Hanapin ang Kasulatan higit sa eksaktong salita.', listen: 'Makinig', listen_d: 'Kilalanin ang Kasulatan sa mga binibigkas na salita.',
+    discover: 'Tuklasin', discover_d: 'Tuklasin at iugnay ang mga talata ng Biblia.',
+    philosophy: 'Ang teknolohiya ay kasangkapan, ngunit ang Kasulatan ang nananatiling pundasyon.',
+    appearance: 'Itsura', th_dark: 'Midnight Gold', th_light: 'Ivory Gold', th_system: 'Sistema',
   },
 };
 

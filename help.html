@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>VerseSense · How to use</title>
 <meta name="description" content="How to install and use VerseSense on Android.">
-<meta name="theme-color" content="#0a1a3c">
+<meta name="theme-color" content="#081D3B">
+<script src="theme.js"></script>
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 <style>
   .guide { padding-bottom: 30px; }
-  .guide h1 { font: 600 24px/1.2 var(--serif); color: #f6efe0; margin: 18px 0 4px; }
+  .guide h1 { font: 600 24px/1.2 var(--serif); color: var(--heading); margin: 18px 0 4px; }
   .guide .lead { color: var(--muted); margin: 0 0 14px; }
   .jump { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
   .jump a { text-decoration: none; }
@@ -20,8 +21,9 @@
   .guide h3 { font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--gold); margin: 16px 0 6px; }
   .guide ol, .guide ul { padding-left: 22px; margin: 6px 0; }
   .guide li { margin: 6px 0; line-height: 1.5; }
-  .guide b { color: #f6efe0; }
-  .path { display: inline; background: rgba(7, 20, 48, .7); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 14px; white-space: normal; }
+  .guide b { color: var(--heading); }
+  .about-logo { display: block; width: min(320px, 82vw); height: auto; margin: 8px auto 4px; }
+  .path { display: inline; background: var(--panel-strong); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 14px; white-space: normal; }
   .tip { border-left: 3px solid var(--gold-deep); padding: 4px 0 4px 10px; color: var(--muted); font-size: 14px; margin: 10px 0; }
   .back { display: inline-flex; margin-top: 12px; text-decoration: none; }
   table.cmp { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -32,10 +34,13 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="./" style="text-decoration:none">
-    <img src="icons/icon-192.png" alt="">
-    <div class="wordmark"><span class="name">Verse<b>Sense</b></span><span class="tag">Beyond words. Discover the Scripture.</span></div>
-  </a>
+  <div class="brand-row">
+    <a class="brand" href="./" style="text-decoration:none">
+      <img class="only-dark" src="icons/mark-dark.png" alt=""><img class="only-light" src="icons/mark-light.png" alt="">
+      <div class="wordmark"><span class="name">Verse<b>Sense</b></span><span class="tag">Beyond words. Discover the Scripture.</span></div>
+    </a>
+    <button class="theme-toggle" type="button"></button>
+  </div>
 </header>
 
 <main class="guide">
@@ -44,6 +49,8 @@
   <div class="jump">
     <a class="chip" href="#android">Android</a>
     <a class="chip" href="#problems">If something doesn't work</a>
+    <a class="chip" href="#appearance">Appearance</a>
+    <a class="chip" href="#about">About</a>
   </div>
 
   <!-- ======================= ANDROID ======================= -->
@@ -108,6 +115,40 @@
         <tr><td>Install</td><td>Open the link</td><td>Setup pack, 15–60 min</td></tr>
       </table>
     </div>
+  </section>
+
+  <!-- ======================= APPEARANCE ======================= -->
+  <section id="appearance">
+    <h2>Appearance</h2>
+    <p>Choose how VerseSense looks. It changes right away and is remembered on this phone.</p>
+    <div class="appearance" style="align-items:flex-start"><div class="theme-choice" role="radiogroup" aria-label="Appearance"><button type="button" role="radio" data-choice="dark">Midnight Gold</button><button type="button" role="radio" data-choice="light">Ivory Gold</button><button type="button" role="radio" data-choice="system">System</button></div></div>
+    <ul>
+      <li><b>Midnight Gold</b> (dark): deep navy with matte gold. Easy on the eyes in dim rooms.</li>
+      <li><b>Ivory Gold</b> (light): warm ivory pages, navy text and gold accents. Good in bright places.</li>
+      <li><b>System</b>: follows your phone's light or dark setting automatically.</li>
+    </ul>
+    <p class="tip">The sun/moon button at the top switches between dark and light in one tap.</p>
+  </section>
+
+  <!-- ======================= ABOUT ======================= -->
+  <section id="about">
+    <h2>About VerseSense</h2>
+    <img class="about-logo only-dark" src="icons/logo-dark.png" alt="VerseSense: Beyond words. Discover the Scripture.">
+    <img class="about-logo only-light" src="icons/logo-light.png" alt="VerseSense: Beyond words. Discover the Scripture.">
+    <ul>
+      <li><b>Seek:</b> find Scripture beyond exact words.</li>
+      <li><b>Listen:</b> recognize Scripture through spoken words.</li>
+      <li><b>Discover:</b> explore and connect with biblical passages.</li>
+    </ul>
+    <p class="philosophy">Technology is the instrument, but Scripture remains the foundation.</p>
+    <h3>The logo</h3>
+    <ul>
+      <li><b>V and S monogram:</b> Scripture joined with intelligent recognition.</li>
+      <li><b>Open Bible:</b> the Word of God as the foundation.</li>
+      <li><b>Audio waveform:</b> listening and recognizing spoken Scripture in real time.</li>
+      <li><b>Golden arc:</b> continuous discovery, connection and searching.</li>
+      <li><b>Two-tone name:</b> Verse is the Scripture; Sense is understanding it in context.</li>
+    </ul>
   </section>
 
   <a class="btn-gold back link-btn" href="./">← Back to VerseSense</a>

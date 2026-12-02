@@ -38,6 +38,13 @@ function showTab(name) {
 $('#tab-search').onclick = () => showTab('search');
 $('#tab-listen').onclick = () => showTab('listen');
 $('#tab-history').onclick = () => showTab('history');
+// Seek / Listen / Discover cards on the home screen
+document.addEventListener('click', e => {
+  const go = e.target.closest && e.target.closest('[data-go]');
+  if (!go) return;
+  showTab(go.dataset.go);
+  if (go.dataset.go === 'search') $('#q').focus();
+});
 
 // ---------------- loading ----------------
 // text and note are keys from i18n.js (so they switch language too)

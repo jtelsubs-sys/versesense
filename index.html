@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>VerseSense</title>
 <meta name="description" content="Find Bible verses (Ang Dating Biblia) from words, phrases or paraphrases. Beyond words. Discover the Scripture.">
-<meta name="theme-color" content="#0a1a3c">
+<meta name="theme-color" content="#081D3B">
+<script src="theme.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
@@ -14,10 +15,10 @@
 <header class="top">
   <div class="brand-row">
     <div class="brand">
-      <img src="icons/icon-192.png" alt="">
+      <img class="only-dark" src="icons/mark-dark.png" alt=""><img class="only-light" src="icons/mark-light.png" alt="">
       <div class="wordmark"><span class="name">Verse<b>Sense</b></span><span class="tag">Beyond words. Discover the Scripture.</span></div>
     </div>
-    <div class="lang-toggle"></div>
+    <div class="top-tools"><div class="lang-toggle"></div><button class="theme-toggle" type="button"></button></div>
   </div>
   <nav class="tabs" role="tablist">
     <button id="tab-search" role="tab" aria-selected="true" class="on" data-i18n="tab_search">⌕ Search</button>
@@ -41,6 +42,12 @@
     </form>
     <div class="status" id="status"></div>
     <div id="results">
+      <div class="principles">
+        <button type="button" class="principle" data-go="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4 21 21"/></svg><h3 data-i18n="seek">Seek</h3><p data-i18n="seek_d">Find Scripture beyond exact words.</p></button>
+        <button type="button" class="principle" data-go="listen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 12v0M6.5 9v6M10 5.5v13M13.5 8v8M17 4v16M20.5 10v4"/></svg><h3 data-i18n="listen">Listen</h3><p data-i18n="listen_d">Recognize Scripture through spoken words.</p></button>
+        <button type="button" class="principle" data-go="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.6C9.8 5 6.8 4.5 3 5v13.2c3.8-.5 6.8 0 9 1.6 2.2-1.6 5.2-2.1 9-1.6V5c-3.8-.5-6.8 0-9 1.6zM12 6.6v13.2"/></svg><h3 data-i18n="discover">Discover</h3><p data-i18n="discover_d">Explore and connect with biblical passages.</p></button>
+      </div>
+      <p class="philosophy" data-i18n="philosophy">Technology is the instrument, but Scripture remains the foundation.</p>
       <div class="tips">
         <p data-i18n="tips">Type a word, a phrase or a paraphrase in Tagalog, Taglish or English. Try:</p>
         <p class="chips"><button class="chip">ang Panginoon ang aking pastol</button><button class="chip">love your neighbor as yourself</button><button class="chip">lahat ay nagkasala</button><button class="chip">Juan 3:16</button></p>
@@ -98,7 +105,9 @@
   </section>
 </main>
 
-<footer class="foot"><a href="help.html" class="help-link" data-i18n="help_link">How to use &amp; install (Android)</a><br><span data-i18n="footer">Ang Dating Biblia (1905) · KJV · runs on your phone</span></footer>
+<footer class="foot">
+  <div class="appearance"><span class="lbl" data-i18n="appearance">Appearance</span>
+    <div class="theme-choice" role="radiogroup" data-i18n-aria="appearance" aria-label="Appearance"><button type="button" role="radio" data-choice="dark" data-i18n="th_dark">Midnight Gold</button><button type="button" role="radio" data-choice="light" data-i18n="th_light">Ivory Gold</button><button type="button" role="radio" data-choice="system" data-i18n="th_system">System</button></div></div><a href="help.html" class="help-link" data-i18n="help_link">How to use &amp; install (Android)</a><br><span data-i18n="footer">Ang Dating Biblia (1905) · KJV · runs on your phone</span></footer>
 <script type="module" src="app.js"></script>
 </body>
 </html>
