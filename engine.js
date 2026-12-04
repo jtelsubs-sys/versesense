@@ -13,16 +13,19 @@ const EXACT_TYPED_MAX_VERSES = 12;   // a typed phrase found word for word in at
 // Old plural verb forms in Ang Dating Biblia ("nangagkasala" = "nagkasala", "mangagsisi" = "magsisi"), made modern
 // only when comparing wording, so a modern spelling still finds the exact verse. Same rule as the PC.
 const OLD_PLURAL = [['nangag', 'nag'], ['mangag', 'mag'], ['nanga', 'na'], ['manga', 'ma']];
+// Repeated syllable after a prefix: "mabubuting" = "mabuting", "nagsisisi" = "nagsisi" (plural/intensive forms)
+const REDUP = /^(ma|na|pa|mag|nag|pag|maka|naka|ika)([bcdfghklmnprstvwyz][aeio])\2(?=\w{3})/;
 export function wordRoot(tok) {
-  for (const [o, n] of OLD_PLURAL) if (tok.startsWith(o) && tok.length - o.length >= 3) return n + tok.slice(o.length);
-  return tok;
+  for (const [o, n] of OLD_PLURAL) if (tok.startsWith(o) && tok.length - o.length >= 3) { tok = n + tok.slice(o.length); break; }
+  return tok.replace(REDUP, '$1$2');
 }
 const roots = text => normalizeTokens(text).map(wordRoot);
 // Conversation words: common in preaching, so sharing them with a verse says nothing about which verse it is
 const TALK_WORDS = new Set(normalizeTokens(
   'natin ngayon ano anong nga doon dito diyan tayo ating atin mo niya nya din rin naman yung iyong ito kayo sila ' +
   'kami ninyo namin kanila kaniya kanya po opo lang talaga kasi eh e ba pa na ay kung para pero lahat dapat ' +
-  'gagawin gagawa ginagawa gawin sabi sinabi sinasabi meron mayroon wala hindi oo sige kapatid mga'));
+  'gagawin gagawa ginagawa gawin sabi sinabi sinasabi meron mayroon wala hindi oo sige kapatid mga ' +
+  'kaya kahit yun yan ganun ganoon diba kuya ate pag kapag tapos parang sige okay so'));
 const LITTLE_WORDS = new Set(normalizeTokens('ang ng sa at si ni the a an of to and in is it'));
 const SHORT_DISTINCT_IDF = 3.5;   // a short phrase must share 2+ words this distinctive with a verse (unless it quotes it)
 
@@ -270,6 +273,11 @@ export class Engine {
     const vt = new Set(roots(this.verses[i][3] + ' ' + this.verses[i][4]));
     const shared = new Set(qt.filter(t => !TALK_WORDS.has(t) && (this.idf.get(t) || 0) >= SHORT_DISTINCT_IDF && vt.has(wordRoot(t))).map(wordRoot));
     return shared.size >= 2;
+  }
+
+  // Live: how many different distinctive words (not conversation words) a phrase has
+  contentWords(text) {
+    return new Set(normalizeTokens(text).filter(t => !TALK_WORDS.has(t) && (this.idf.get(t) || 0) >= SHORT_DISTINCT_IDF).map(wordRoot)).size;
   }
 
   // Live: most of the phrase is in the verse word for word (a "likely quotation")

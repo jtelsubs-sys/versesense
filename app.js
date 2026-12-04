@@ -356,6 +356,15 @@ function logLine(text, cls = '') {
 }
 
 const words = s => s.split(/\s+/).filter(Boolean).length;
+// Words a preacher says right before quoting: "sinasabi ngayon,", "sabi niya,", "sabi ni Pablo,", "nakasulat", "it says"
+const LEAD_IN = /\b(?:sinasabi|sinabi|sabi|nakasulat|isinulat|winika|wika|it says|says|said|it is written|written)\b(?:\s+(?:niya|nya|ni\s+\S+|ng\s+(?:panginoon|dios|diyos|biblia|kasulatan)|po|ngayon|dito|doon|dyan|diyan|na|nga|rin|din|daw|raw|that|here|there)\b)*\s*[,:;]?\s*/gi;
+function afterLeadIn(text) {
+  let end = -1;
+  for (const m of text.matchAll(LEAD_IN)) end = m.index + m[0].length;
+  if (end < 0) return '';
+  const rest = text.slice(end).replace(/^[\s,.:;"'“”‘’]+|[\s,.:;"'“”‘’]+$/g, '');
+  return words(rest) >= MIN_WORDS && rest !== text.trim() ? rest : '';
+}
 const recentlyShown = i => Date.now() - (live.recent.get(i) || 0) < REPEAT_WINDOW;
 const hasCard = i => Date.now() - (live.carded.get(i) || 0) < REPEAT_WINDOW;   // shown on a card of its own, not just "also"
 
@@ -379,7 +388,9 @@ async function processPhrase(text) {
 
   // 2) quotes and paraphrases: this phrase alone, and joined with the previous one
   if (engine.modelReady) {
-    const tries = [text, live.prev ? `${live.prev} ${text}` : ''].filter(q => q && words(q) >= MIN_WORDS && !fillerHeavy(q));
+    // Also try only the words after a lead-in ("Kaya sinasabi ngayon, bayang masikap sa mabuting gawa"):
+    // the lead-in words are not Scripture and pull the match away from the verse being quoted.
+    const tries = [text, afterLeadIn(text), live.prev ? `${live.prev} ${text}` : ''].filter(q => q && words(q) >= MIN_WORDS && !fillerHeavy(q));
     let best = null, repeat = null;
     for (const q of tries) {
       const ranked = await engine.rank(q, 15);
@@ -388,7 +399,9 @@ async function processPhrase(text) {
       if (!top || live.prevHits.has(top.i)) continue;
       // Short everyday phrases look like many verses: they count only if they (almost) quote the verse or share
       // 2+ distinctive Bible words with it (judged by the newest phrase, like the score bar)
-      if (words(text) < 8 && !engine.shortPhraseFits(q, top.i)) continue;
+      // (also the words after a lead-in when short, and longer phrases that are nearly all talk)
+      if ((words(text) < 8 || (q === afterLeadIn(text) && words(q) < 8) || engine.contentWords(text) < 3)
+          && !engine.shortPhraseFits(q, top.i)) continue;
       // "Maybe": a misheard quote scores lower, but one verse still stands clearly ahead of the rest.
       // Only for the newest phrase on its own, and not in Strict mode.
       const lead = top.score - (ranked[1]?.score ?? 0);
