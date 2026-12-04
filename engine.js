@@ -8,6 +8,16 @@ const EXACT_WEIGHT = 0.06;     // bonus for quoting a verse word-for-word
 const POOL = 60;               // candidates that get the exact-wording check
 const MEANING_MIN = 0.955;     // "Similar meaning" only at the score a Normal live suggestion needs
 const KIND_ORDER = { exact: 0, quote: 1 };
+const EXACT_TYPED_MAX_VERSES = 12;   // a typed phrase found word for word in at most this many verses puts them first
+
+// Old plural verb forms in Ang Dating Biblia ("nangagkasala" = "nagkasala", "mangagsisi" = "magsisi"), made modern
+// only when comparing wording, so a modern spelling still finds the exact verse. Same rule as the PC.
+const OLD_PLURAL = [['nangag', 'nag'], ['mangag', 'mag'], ['nanga', 'na'], ['manga', 'ma']];
+export function wordRoot(tok) {
+  for (const [o, n] of OLD_PLURAL) if (tok.startsWith(o) && tok.length - o.length >= 3) return n + tok.slice(o.length);
+  return tok;
+}
+const roots = text => normalizeTokens(text).map(wordRoot);
 
 // ---------- text normalization (same rules as the PC version) ----------
 export function normalizeTokens(text) {
@@ -112,6 +122,39 @@ export class Engine {
       this.idf.set(w, Math.log(1 + (n - p.length / 2 + 0.5) / (p.length / 2 + 0.5)));
       this.postings.set(w, Int32Array.from(p));
     }
+    this.rootForms = new Map();   // "nagkasala" -> ["nagkasala", "nangagkasala"]
+    for (const w of this.postings.keys()) {
+      const r = wordRoot(w);
+      if (!this.rootForms.has(r)) this.rootForms.set(r, []);
+      this.rootForms.get(r).push(w);
+    }
+  }
+
+  // Verses containing the whole query (2+ words) as one unbroken run, in ADB or KJV, old spellings included
+  // ("lahat ay nagkasala" -> Roma 3:23 "lahat ay nangagkasala"). [] when in more than maxHits verses (too common).
+  exactPhraseVerses(query, maxHits = EXACT_TYPED_MAX_VERSES) {
+    const q = roots(query);
+    if (q.length < 2) return [];
+    const sets = [];
+    for (const w of new Set(q)) {
+      const forms = this.rootForms.get(w);
+      if (!forms) return [];
+      const set = new Set();
+      for (const f of forms) { const p = this.postings.get(f); for (let j = 0; j < p.length; j += 2) set.add(p[j]); }
+      sets.push(set);
+    }
+    sets.sort((a, b) => a.size - b.size);
+    const found = [];
+    for (const i of [...sets[0]].sort((a, b) => a - b)) {
+      if (!sets.every(st => st.has(i))) continue;
+      for (const text of [this.verses[i][3], this.verses[i][4]]) {
+        const t = roots(text);
+        let ok = false;
+        for (let k = 0; k + q.length <= t.length && !ok; k++) ok = q.every((w, n) => t[k + n] === w);
+        if (ok) { found.push(i); if (found.length > maxHits) return []; break; }
+      }
+    }
+    return found;
   }
 
   _bm25(query) {
@@ -135,7 +178,8 @@ export class Engine {
   _exactRun(qTokens, i) {
     if (qTokens.length < 3) return 0;
     let best = 0;
-    for (const t of [normalizeTokens(this.verses[i][3]), normalizeTokens(this.verses[i][4])]) {
+    qTokens = qTokens.map(wordRoot);
+    for (const t of [roots(this.verses[i][3]), roots(this.verses[i][4])]) {
       let prev = new Uint16Array(t.length + 1);
       for (const a of qTokens) {
         const cur = new Uint16Array(t.length + 1);
@@ -184,14 +228,21 @@ export class Engine {
     const rare = query.split(/\s+/).length <= 3 ? this.rareHits(query) : [];
     const rareIds = new Set(rare.map(r => r.i));
     const top = rare.map(r => ({ ...this.verse(r.i, null), rare: r.word }));
-    const ranked = (await this.rank(query)).filter(r => !rareIds.has(r.i) && r.score > 0);
-    if (!top.length && (!ranked.length || ranked[0].score <= 0)) return { results: [], same: 0 };
-    const same = this.modelReady ? samePhraseGroup(ranked) : [];
-    const take = Math.max(5, Math.min(same.length, 12));
+    // Verses that contain the whole search word for word (old spellings included) always come first
+    const exactIds = this.exactPhraseVerses(query).filter(i => !rareIds.has(i));
+    const all = await this.rank(query, POOL);
+    const pos = new Map(all.map((r, k) => [r.i, k]));
+    exactIds.sort((a, b) => (pos.get(a) ?? 1e9) - (pos.get(b) ?? 1e9));   // best-fitting first
+    const exact = exactIds.map(i => ({ ...this.verse(i, null), kind: 'exact' }));
+    const skip = new Set([...rareIds, ...exactIds]);
+    const ranked = all.slice(0, 30).filter(r => !skip.has(r.i) && r.score > 0);
+    if (!top.length && !exact.length && (!ranked.length || ranked[0].score <= 0)) return { results: [], same: 0 };
+    const same = this.modelReady && ranked.length ? samePhraseGroup(ranked) : [];
+    const take = Math.max(5 - exact.length, Math.min(same.length, 12));
     const qt = normalizeTokens(query);
     const found = ranked.slice(0, take).map(r => ({ ...this.verse(r.i, r.score), kind: this._kind(qt, r) }));
     found.sort((a, b) => (KIND_ORDER[a.kind] ?? 2) - (KIND_ORDER[b.kind] ?? 2));   // exact words, then quotations
-    return { results: top.concat(found), same: same.length, rare: top.length };
+    return { results: top.concat(exact, found), same: same.length, rare: top.length, exact: exact.length };
   }
 
   // What kind of match a result is, from what can be checked (no made-up percentages):
@@ -206,7 +257,8 @@ export class Engine {
 
   _longestRun(qTokens, i) {
     let best = 0;
-    for (const t of [normalizeTokens(this.verses[i][3]), normalizeTokens(this.verses[i][4])]) {
+    qTokens = qTokens.map(wordRoot);
+    for (const t of [roots(this.verses[i][3]), roots(this.verses[i][4])]) {
       let prev = new Uint16Array(t.length + 1);
       for (const a of qTokens) {
         const cur = new Uint16Array(t.length + 1);
