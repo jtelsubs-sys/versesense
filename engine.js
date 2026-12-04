@@ -53,10 +53,11 @@ export class Engine {
     const total = 9.5e6 + 2 * meta.count * meta.dims;  // rough, compressed transfers are smaller
     let got = 0;
     const tick = n => { got += n; onProgress?.(Math.min(1, got / total)); };
-    const [vbytes, a, k] = await Promise.all([
+    const [vbytes, a, k, rbytes] = await Promise.all([
       fetchWithProgress('data/verses.json', tick),
       fetchWithProgress('data/adb.i8', tick),
       fetchWithProgress('data/kjv.i8', tick),
+      fetchWithProgress('data/rare.json', tick).catch(() => null),   // rare words: optional extra
     ]);
     const doc = JSON.parse(new TextDecoder().decode(vbytes));
     this.books = doc.books;
@@ -69,6 +70,7 @@ export class Engine {
     this.index = new Map(this.verses.map((v, i) => [`${v[0]}:${v[1]}:${v[2]}`, i]));
     this.refs = new RefDetector(this.books, this.index);
     this._buildKeywordIndex();
+    this._buildRare(rbytes);
     this.ready = true;
     onProgress?.(1);
   }
@@ -176,11 +178,70 @@ export class Engine {
     if (!query) return { results: [], same: 0 };
     const ref = this.refs.typed(query);
     if (ref !== undefined) return { results: [this.verse(ref, null)], same: 0, reference: true };
-    const ranked = await this.rank(query);
-    if (!ranked.length || ranked[0].score <= 0) return { results: [], same: 0 };
+    // A short search with a rare word: those verses go first, marked
+    const rare = query.split(/\s+/).length <= 3 ? this.rareHits(query) : [];
+    const rareIds = new Set(rare.map(r => r.i));
+    const top = rare.map(r => ({ ...this.verse(r.i, null), rare: r.word }));
+    const ranked = (await this.rank(query)).filter(r => !rareIds.has(r.i) && r.score > 0);
+    if (!top.length && (!ranked.length || ranked[0].score <= 0)) return { results: [], same: 0 };
     const same = this.modelReady ? samePhraseGroup(ranked) : [];
     const take = Math.max(5, Math.min(same.length, 12));
-    return { results: ranked.slice(0, take).map(r => this.verse(r.i, r.score)), same: same.length };
+    return { results: top.concat(ranked.slice(0, take).map(r => this.verse(r.i, r.score))), same: same.length, rare: top.length };
+  }
+
+  // ---------- rare words ----------
+  // A distinctive word found in only 1-3 verses points straight at them ("mangaglingkuran" -> Galacia 5:13).
+  // The list (made on the PC: names and words under 7 letters left out) maps a smoothed spelling to verses.
+  _buildRare(bytes) {
+    this.rare = new Map();
+    this.rareDel = new Map();
+    if (!bytes) return;
+    try {
+      const obj = JSON.parse(new TextDecoder().decode(bytes));
+      for (const [w, ids] of Object.entries(obj)) {
+        this.rare.set(w, ids);
+        if (w.length >= RARE_NEAR_MIN - 1) for (const d of deletes(w).add(w)) {
+          let s = this.rareDel.get(d);
+          if (!s) this.rareDel.set(d, s = []);
+          s.push(w);
+        }
+      }
+    } catch { this.rare.clear(); this.rareDel.clear(); }
+  }
+
+  // The rare Bible word this word stands for: same spelling, or (near) one letter off when the word
+  // isn't in the Bible at all and only one rare word is that close
+  _rareLookup(w, near) {
+    if (this.rare.has(w)) return w;
+    if (!near || w.length < RARE_NEAR_MIN || this.postings.has(w)) return null;
+    const found = new Set();
+    for (const d of deletes(w).add(w)) for (const r of this.rareDel.get(d) || []) if (oneEdit(w, r)) found.add(r);
+    return found.size === 1 ? [...found][0] : null;
+  }
+
+  // [{i, words: [rare words], unique}] for the rare words in the text, verses with the most rare words first
+  rareHits(text, { near = true, onlyUnique = false } = {}) {
+    if (!this.rare?.size) return [];
+    const hits = new Map();
+    for (const tok of new Set(normalizeTokens(text))) {
+      const r = this._rareLookup(tok, near);
+      if (!r) continue;
+      const ids = this.rare.get(r);
+      if (onlyUnique && ids.length > 1) continue;
+      for (const i of ids) { if (!hits.has(i)) hits.set(i, []); hits.get(i).push(r); }
+    }
+    return [...hits].map(([i, words]) => ({ i, words, word: this.rareWord(i, words[0]) }))
+      .sort((a, b) => b.words.length - a.words.length || a.i - b.i);
+  }
+
+  // The word as written in the verse (for the card label)
+  rareWord(i, rare) {
+    for (const text of [this.verses[i][3], this.verses[i][4]])
+      for (const w of text.match(/[A-Za-zÀ-ÿñÑ'’\-]+/g) || []) {
+        const n = normalizeTokens(w);
+        if (n.length === 1 && n[0] === rare) return w.toLowerCase();
+      }
+    return rare;
   }
 
   verse(i, score) {
@@ -233,6 +294,16 @@ Engine.prototype.shortPhraseVerses = function (query, maxHits = 4) {
 };
 
 // Verses whose score is close to the best: the same saying found in several places
+const RARE_NEAR_MIN = 8;   // one-letter differences are only trusted on long words
+function deletes(w) { const s = new Set(); for (let k = 0; k < w.length; k++) s.add(w.slice(0, k) + w.slice(k + 1)); return s; }
+function oneEdit(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) { let d = 0; for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) d++; return d === 1; }
+  if (a.length > b.length) [a, b] = [b, a];
+  for (let k = 0; k < b.length; k++) if (b.slice(0, k) + b.slice(k + 1) === a) return true;
+  return false;
+}
+
 export function samePhraseGroup(ranked, max = 12) {
   const best = ranked[0].score;
   return ranked.slice(0, max).filter(r => r.score >= best - 0.02 && r.score >= 0.955);

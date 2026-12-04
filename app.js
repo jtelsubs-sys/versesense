@@ -87,9 +87,10 @@ async function runSearch(q) {
   if (my !== seq) return;
   const ms = Math.round(performance.now() - t0);
   const mode = engine.modelReady ? '' : t('keyword_only');
-  const same = r.same > 1 ? t('same', { n: r.same }) : '';
+  const same = (r.rare ? t('rare_found', { n: r.rare }) : '') + (r.same > 1 ? t('same', { n: r.same }) : '');
   $('#status').textContent = r.results.length ? `${same}${ms} ms${mode}` : t('none');
-  $('#results').innerHTML = r.results.map((v, n) => cardHtml(v, { best: n === 0 && v.match !== null })).join('');
+  $('#results').innerHTML = r.results.map((v, n) => cardHtml(v, { best: (n === 0 && v.match !== null) || !!v.rare,
+    badge: v.rare ? ['rare', { w: v.rare }] : null })).join('');
 }
 
 // badge: [key, vars] from i18n.js, or nothing (then the match % is shown)
@@ -337,10 +338,16 @@ const words = s => s.split(/\s+/).filter(Boolean).length;
 const recentlyShown = i => Date.now() - (live.recent.get(i) || 0) < REPEAT_WINDOW;
 
 async function processPhrase(text) {
-  if (!engine.ready || words(text) < 2) return;
+  if (!engine.ready || !text.trim()) return;
   const line = logLine(text);
   const hits = new Set();
   const need = +$('#sens').value;
+  if (words(text) < 2) {   // a single word: only a rare word can mean a verse
+    rareWords(text, hits, line);
+    live.prev = text;
+    live.prevHits = hits;
+    return;
+  }
 
   // 1) spoken references: "Juan 3:16", "John chapter three verse sixteen"
   for (const r of engine.refs.find(`${live.prev} ${text}`)) {
@@ -383,8 +390,26 @@ async function processPhrase(text) {
       }
     }
   }
+  // 4) Rare words: a distinctive word found in only 1-3 verses ("mangaglingkuran" -> Galacia 5:13)
+  rareWords(text, hits, line);
   live.prev = text;
   live.prevHits = hits;
+}
+
+// Everyday words can be rare in the Bible too ("everyone"), so on the phone a rare word shows its verse only
+// when the phrase is (nearly) just that word, or two rare words point to the same verse.
+// (The PC version can check longer phrases with its accurate model; the phone can't, so it stays careful.)
+const RARE_SAID_ALONE = 3;
+function rareWords(text, hits, line) {
+  const strict = +$('#sens').value >= 0.98;
+  const alone = words(text) <= RARE_SAID_ALONE;
+  const pick = engine.rareHits(text, { near: !strict, onlyUnique: strict })
+    .filter(r => !hits.has(r.i) && !live.prevHits.has(r.i) && (alone || r.words.length >= 2));
+  if (!pick.length) return;
+  pick.forEach(r => hits.add(r.i));
+  if (pick.every(r => recentlyShown(r.i))) { bump(pick[0].i, line); return; }
+  suggest(pick[0].i, { heard: text, how: 'rare', badge: ['rare', { w: pick[0].word }],
+                       also: pick.slice(1, 6).map(r => ({ i: r.i, score: null })), line });
 }
 
 function suggest(i, { heard, score = null, badge = null, how = 'quote', also = [], line, maybe = false }) {

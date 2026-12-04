@@ -56,6 +56,7 @@ const S = {
     discover: 'Discover', discover_d: 'Explore and connect with biblical passages.',
     philosophy: 'Technology is the instrument, but Scripture remains the foundation.',
     appearance: 'Appearance', th_dark: 'Midnight Gold', th_light: 'Ivory Gold', th_system: 'System',
+    rare: 'Rare word: “{w}”', rare_maybe: 'Rare word? “{w}”', rare_found: 'Rare word: only in {n} verse(s) · ',
   },
   tl: {
     tab_search: '⌕ Hanapin', tab_listen: '🎙 Makinig', tab_history: '🕘 Kasaysayan',
@@ -112,6 +113,7 @@ const S = {
     discover: 'Tuklasin', discover_d: 'Tuklasin at iugnay ang mga talata ng Biblia.',
     philosophy: 'Ang teknolohiya ay kasangkapan, ngunit ang Kasulatan ang nananatiling pundasyon.',
     appearance: 'Itsura', th_dark: 'Midnight Gold', th_light: 'Ivory Gold', th_system: 'Sistema',
+    rare: 'Bihirang salita: “{w}”', rare_maybe: 'Bihirang salita? “{w}”', rare_found: 'Bihirang salita: nasa {n} talata lang · ',
   },
 };
 
