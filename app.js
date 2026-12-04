@@ -172,7 +172,7 @@ const MIN_WORDS = 3;                    // phrases this long or longer are check
 const FILLER = new Set('po opo lang naman ba na yung nga sige okay ok yes oo hindi wait ready sorry teka ano eh ah uh um kasi din rin pala talaga diba ha hm hmm yeah yup nope mm'.split(' '));
 const fillerHeavy = q => { const w = q.toLowerCase().split(/\s+/).map(x => x.replace(/[.,!?;:"']/g, '')).filter(Boolean); return w.length < 8 && w.filter(x => FILLER.has(x)).length * 2 >= w.length; };
 const REPEAT_WINDOW = 10 * 60 * 1000;   // same verse again within 10 min: move its card up, no duplicate
-const live = { on: false, rec: null, hadAudio: false, restarts: 0, lastError: '', prev: '', prevHits: new Set(), recent: new Map(), lastBump: new Map(), queue: Promise.resolve(), wake: null };
+const live = { on: false, rec: null, hadAudio: false, restarts: 0, lastError: '', prev: '', prevHits: new Set(), recent: new Map(), lastBump: new Map(), carded: new Map(), queue: Promise.resolve(), wake: null };
 
 $('#lang').value = store.get('lang', 'fil-PH');
 $('#sens').value = store.get('sens', '0.955');
@@ -357,6 +357,7 @@ function logLine(text, cls = '') {
 
 const words = s => s.split(/\s+/).filter(Boolean).length;
 const recentlyShown = i => Date.now() - (live.recent.get(i) || 0) < REPEAT_WINDOW;
+const hasCard = i => Date.now() - (live.carded.get(i) || 0) < REPEAT_WINDOW;   // shown on a card of its own, not just "also"
 
 async function processPhrase(text) {
   if (!engine.ready || !text.trim()) return;
@@ -385,13 +386,17 @@ async function processPhrase(text) {
       for (const r of ranked) if (r.score >= need - 0.03) hits.add(r.i);
       const top = ranked[0];
       if (!top || live.prevHits.has(top.i)) continue;
+      // Short everyday phrases look like many verses: they count only if they (almost) quote the verse or share
+      // 2+ distinctive Bible words with it (judged by the newest phrase, like the score bar)
+      if (words(text) < 8 && !engine.shortPhraseFits(q, top.i)) continue;
       // "Maybe": a misheard quote scores lower, but one verse still stands clearly ahead of the rest.
       // Only for the newest phrase on its own, and not in Strict mode.
       const lead = top.score - (ranked[1]?.score ?? 0);
       const maybe = top.score < need && q === text && +$('#sens').value < 0.98 && words(text) >= 4
         && top.score >= MAYBE_MIN_SCORE && lead >= MAYBE_MIN_LEAD;
       if (top.score < need && !maybe) continue;
-      if (recentlyShown(top.i)) { if (!repeat || top.score > repeat.score) repeat = { ...top, q }; }
+      // A verse listed only under "also" on another card gets its own card once it is quoted word for word
+      if (recentlyShown(top.i) && (hasCard(top.i) || !engine.quotes(q, top.i))) { if (!repeat || top.score > repeat.score) repeat = { ...top, q }; }
       else if (!best || top.score > best.score) best = { ...top, q, ranked, maybe };
     }
     if (best) {
@@ -399,7 +404,8 @@ async function processPhrase(text) {
       also.forEach(r => hits.add(r.i));
       // A likely quotation when a long run of the heard words is in the verse word for word; otherwise similar meaning
       const qt = normalizeTokens(best.q);
-      const how = best.maybe ? 'maybe' : engine._longestRun(qt, best.i) >= Math.max(4, 0.6 * qt.length) ? 'quote' : 'meaning';
+      const how = best.maybe ? 'maybe' : qt.length >= 2 && engine._longestRun(qt, best.i) === qt.length ? 'exact'
+        : engine.quotes(best.q, best.i) ? 'quote' : 'meaning';
       suggest(best.i, { heard: best.q, score: best.score, also, line, how, badge: KIND_BADGE[how], maybe: best.maybe });
     } else if (repeat) bump(repeat.i, line);
     else if (words(text) >= 2 && words(text) < 5 && !fillerHeavy(text)) {
@@ -436,8 +442,11 @@ function rareWords(text, hits, line) {
 }
 
 function suggest(i, { heard, score = null, badge = null, how = 'quote', also = [], line, maybe = false }) {
-  if (recentlyShown(i)) { bump(i, line); return; }
+  // Already shown: bring it back. But a verse only listed under "also" gets its own card when cited or quoted.
+  const sure = ['reference', 'exact', 'quote', 'rare'].includes(how);
+  if (recentlyShown(i) && (hasCard(i) || !sure)) { bump(i, line); return; }
   const now = Date.now();
+  live.carded.set(i, now);
   for (const j of [i, ...also.map(a => a.i)]) { live.recent.set(j, now); live.lastBump.set(j, now); }
   const v = engine.verse(i, score);
   const alsoHtml = !also.length ? '' : `
@@ -499,7 +508,7 @@ function i18nAttrs(key, vars) { return `data-i18n="${key}" data-i18n-vars='${esc
 $('#new-session').onclick = () => {
   saveSession();
   session = newSession();
-  live.prev = ''; live.prevHits = new Set(); live.recent.clear(); live.lastBump.clear();
+  live.prev = ''; live.prevHits = new Set(); live.recent.clear(); live.lastBump.clear(); live.carded.clear();
   $('#suggestions').innerHTML = `<div class="empty" data-i18n="empty_suggest">${esc(t('empty_suggest'))}</div>`;
   $('#transcript').innerHTML = '';
   const toast = $('#toast'); toast.textContent = t('session_saved'); toast.hidden = false;
@@ -576,3 +585,6 @@ boot();
 
 // Test hook, only on a local test server (never on the real website)
 if (location.hostname === '127.0.0.1') window.__test = { processPhrase, engine, showMicHelp, ondev, live, getSession: () => session };
+
+// Local testing only (http://127.0.0.1): lets a test feed phrases as if they were heard
+if (location.hostname === '127.0.0.1') window.vsTest = { processPhrase, live };

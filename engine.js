@@ -18,6 +18,13 @@ export function wordRoot(tok) {
   return tok;
 }
 const roots = text => normalizeTokens(text).map(wordRoot);
+// Conversation words: common in preaching, so sharing them with a verse says nothing about which verse it is
+const TALK_WORDS = new Set(normalizeTokens(
+  'natin ngayon ano anong nga doon dito diyan tayo ating atin mo niya nya din rin naman yung iyong ito kayo sila ' +
+  'kami ninyo namin kanila kaniya kanya po opo lang talaga kasi eh e ba pa na ay kung para pero lahat dapat ' +
+  'gagawin gagawa ginagawa gawin sabi sinabi sinasabi meron mayroon wala hindi oo sige kapatid mga'));
+const LITTLE_WORDS = new Set(normalizeTokens('ang ng sa at si ni the a an of to and in is it'));
+const SHORT_DISTINCT_IDF = 3.5;   // a short phrase must share 2+ words this distinctive with a verse (unless it quotes it)
 
 // ---------- text normalization (same rules as the PC version) ----------
 export function normalizeTokens(text) {
@@ -255,6 +262,22 @@ export class Engine {
     return this.modelReady && qTokens.length >= 3 && r.score >= MEANING_MIN ? 'meaning' : 'related';
   }
 
+  // Live: a short phrase ("Anong lahat na gagawin mo?") counts only if it (almost) quotes the verse
+  // or shares 2+ distinctive Bible words with it. Same rule as the PC.
+  shortPhraseFits(q, i) {
+    const qt = normalizeTokens(q);
+    if (qt.length >= 3 && this._longestRun(qt, i) >= Math.max(3, qt.length - 1)) return true;
+    const vt = new Set(roots(this.verses[i][3] + ' ' + this.verses[i][4]));
+    const shared = new Set(qt.filter(t => !TALK_WORDS.has(t) && (this.idf.get(t) || 0) >= SHORT_DISTINCT_IDF && vt.has(wordRoot(t))).map(wordRoot));
+    return shared.size >= 2;
+  }
+
+  // Live: most of the phrase is in the verse word for word (a "likely quotation")
+  quotes(q, i) {
+    const qt = normalizeTokens(q);
+    return qt.length >= 4 && this._longestRun(qt, i) >= Math.max(4, 0.6 * qt.length);
+  }
+
   _longestRun(qTokens, i) {
     let best = 0;
     qTokens = qTokens.map(wordRoot);
@@ -351,6 +374,8 @@ Engine.prototype.shortPhraseVerses = function (query, maxHits = 4) {
   const q = normalizeTokens(query);
   if (q.length < 2 || q.length > 4) return [];
   if (!q.some(w => (this.idf.get(w) || 0) >= 4 && !COMMON_CHURCH_WORDS.has(w))) return [];
+  // Mostly little words ("na kung saan", "ay ang pag-ibig", "gagawa ng masama"): a fragment, not a saying
+  if (q.filter(w => TALK_WORDS.has(w) || LITTLE_WORDS.has(w)).length * 2 > q.length) return [];
   // verses that contain every word (start from the rarest word)
   const lists = q.map(w => this.postings.get(w));
   if (lists.some(p => !p)) return [];
