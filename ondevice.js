@@ -45,7 +45,9 @@ class Segmenter {
       const rms = Math.sqrt(sum / FRAME) + 1e-9;
       this.level = 0.9 * this.level + 0.1 * rms;
       const speaking = rms > Math.max(0.006, this.noise * 3);
-      if (!speaking) this.noise = 0.995 * this.noise + 0.005 * rms;
+      // Quiet moments pull the background estimate down fast, louder ones raise it slowly, and it is capped:
+      // uncapped, loud audio with music under the voice pushed it up to the speech itself and listening went deaf.
+      if (!speaking) { const r = rms < this.noise ? 0.05 : 0.005; this.noise = Math.min(0.02, (1 - r) * this.noise + r * rms); }
       if (speaking || this.buf.length) this.buf.push(frame.slice());
       if (speaking) { this.speech++; this.silence = 0; } else if (this.buf.length) this.silence++;
       const len = this.buf.length * FRAME / RATE;
