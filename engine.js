@@ -6,6 +6,8 @@ import { call, onProgress as onModelProgress } from './ml.js';
 const KEYWORD_WEIGHT = 0.08;   // same blend as the PC version
 const EXACT_WEIGHT = 0.06;     // bonus for quoting a verse word-for-word
 const POOL = 60;               // candidates that get the exact-wording check
+const MEANING_MIN = 0.955;     // "Similar meaning" only at the score a Normal live suggestion needs
+const KIND_ORDER = { exact: 0, quote: 1 };
 
 // ---------- text normalization (same rules as the PC version) ----------
 export function normalizeTokens(text) {
@@ -176,8 +178,8 @@ export class Engine {
   async search(query) {
     query = query.trim();
     if (!query) return { results: [], same: 0 };
-    const ref = this.refs.typed(query);
-    if (ref !== undefined) return { results: [this.verse(ref, null)], same: 0, reference: true };
+    const refs = this.refs.parse(query);   // "Jn 3:16-18", "Awit 23", "1 Cor 13:4"
+    if (refs) return { results: refs.map(i => ({ ...this.verse(i, null), kind: 'reference' })), same: 0, reference: refs.length };
     // A short search with a rare word: those verses go first, marked
     const rare = query.split(/\s+/).length <= 3 ? this.rareHits(query) : [];
     const rareIds = new Set(rare.map(r => r.i));
@@ -186,7 +188,33 @@ export class Engine {
     if (!top.length && (!ranked.length || ranked[0].score <= 0)) return { results: [], same: 0 };
     const same = this.modelReady ? samePhraseGroup(ranked) : [];
     const take = Math.max(5, Math.min(same.length, 12));
-    return { results: top.concat(ranked.slice(0, take).map(r => this.verse(r.i, r.score))), same: same.length, rare: top.length };
+    const qt = normalizeTokens(query);
+    const found = ranked.slice(0, take).map(r => ({ ...this.verse(r.i, r.score), kind: this._kind(qt, r) }));
+    found.sort((a, b) => (KIND_ORDER[a.kind] ?? 2) - (KIND_ORDER[b.kind] ?? 2));   // exact words, then quotations
+    return { results: top.concat(found), same: same.length, rare: top.length };
+  }
+
+  // What kind of match a result is, from what can be checked (no made-up percentages):
+  // exact = every word of the search in order; quote = a long unbroken run of them;
+  // meaning = a clear meaning match (scored like a Normal live suggestion); otherwise related.
+  _kind(qTokens, r) {
+    const run = this._longestRun(qTokens, r.i);
+    if (qTokens.length >= 2 && run === qTokens.length) return 'exact';
+    if (run >= Math.max(4, 0.6 * qTokens.length)) return 'quote';
+    return this.modelReady && qTokens.length >= 3 && r.score >= MEANING_MIN ? 'meaning' : 'related';
+  }
+
+  _longestRun(qTokens, i) {
+    let best = 0;
+    for (const t of [normalizeTokens(this.verses[i][3]), normalizeTokens(this.verses[i][4])]) {
+      let prev = new Uint16Array(t.length + 1);
+      for (const a of qTokens) {
+        const cur = new Uint16Array(t.length + 1);
+        for (let j = 1; j <= t.length; j++) if (a === t[j - 1]) { cur[j] = prev[j - 1] + 1; if (cur[j] > best) best = cur[j]; }
+        prev = cur;
+      }
+    }
+    return best;
   }
 
   // ---------- rare words ----------

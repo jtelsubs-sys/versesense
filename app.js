@@ -1,11 +1,27 @@
 // VerseSense mobile: screens, typed search and live listening.
-import { Engine, matchPercent } from './engine.js';
+import { Engine, normalizeTokens } from './engine.js';
 import { OnDeviceListener } from './ondevice.js';
 import { t, apply as applyLang, mountToggles, getLang } from './i18n.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const engine = new Engine();
+
+// Words of the search (or of what was heard) marked inside the verse; the verse text itself is always from the Bible data
+const STOP = new Set(normalizeTokens(
+  'ang ng sa at ay mga na si ni kay ko mo niya nila namin natin kami kayo tayo siya sila ako ka ikaw ito iyan iyon yaon din rin ' +
+  'ba po pa man nga kung o sapagkat sapagka ngunit datapuwa nguni nang kanila kaniya kanya ating aking iyong inyo ' +
+  'the and of to a an in that is was he his him it be for they them their with as not but i you ye thee thou thy my me ' +
+  'unto shall will have had are were by from on this which all who what so no or at we our us hath thine'));
+function highlight(text, query) {
+  const want = new Set(normalizeTokens(query || '').filter(w => w.length >= 3 && !STOP.has(w)));
+  if (!want.size) return esc(text);
+  return String(text).split(/([A-Za-zÀ-ÿñÑ'’-]+)/).map((part, k) =>
+    k % 2 && normalizeTokens(part).some(w => want.has(w)) ? `<mark>${esc(part)}</mark>` : esc(part)).join('');
+}
+// Match kind -> badge (no percentages: only what can be checked)
+const KIND_BADGE = { reference: ['kind_reference'], exact: ['kind_exact'], quote: ['kind_quote'], meaning: ['kind_meaning'],
+                     related: ['kind_related'], maybe: ['kind_maybe'] };
 const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
@@ -83,26 +99,31 @@ async function runSearch(q) {
   const my = ++seq;
   const t0 = performance.now();
   $('#status').textContent = t('searching');
-  const r = await engine.search(q);
+  let r;
+  try { r = await engine.search(q); } catch (e) {
+    console.error('VerseSense search failed', e);
+    if (my === seq) { $('#status').textContent = t('search_error'); $('#results').innerHTML = ''; }
+    return;
+  }
   if (my !== seq) return;
   const ms = Math.round(performance.now() - t0);
   const mode = engine.modelReady ? '' : t('keyword_only');
-  const same = (r.rare ? t('rare_found', { n: r.rare }) : '') + (r.same > 1 ? t('same', { n: r.same }) : '');
+  const same = (r.reference ? t('ref_found', { n: r.reference }) : '') + (r.rare ? t('rare_found', { n: r.rare }) : '') + (r.same > 1 ? t('same', { n: r.same }) : '');
   $('#status').textContent = r.results.length ? `${same}${ms} ms${mode}` : t('none');
-  $('#results').innerHTML = r.results.map((v, n) => cardHtml(v, { best: (n === 0 && v.match !== null) || !!v.rare,
-    badge: v.rare ? ['rare', { w: v.rare }] : null })).join('');
+  $('#results').innerHTML = r.results.map((v, n) => cardHtml(v, { best: (n === 0 && !r.reference) || !!v.rare,
+    badge: v.rare ? ['rare', { w: v.rare }] : KIND_BADGE[v.kind], mark: r.reference ? '' : q })).join('');
 }
 
-// badge: [key, vars] from i18n.js, or nothing (then the match % is shown)
-function cardHtml(v, { best = false, extra = '', badge = null } = {}) {
+// badge: [key, vars] from i18n.js (what kind of match it is); mark: words to highlight
+function cardHtml(v, { best = false, extra = '', badge = null, mark = '' } = {}) {
   const [bk, bv] = badge || [];
-  const b = bk ? `<span class="badge" ${i18nAttrs(bk, bv)}>${esc(t(bk, bv))}</span>` : (v.match === null ? '' : `<span class="badge">${v.match}%</span>`);
+  const b = bk ? `<span class="badge" ${i18nAttrs(bk, bv)}>${esc(t(bk, bv))}</span>` : '';
   return `
   <div class="card ${best ? 'best' : ''}" data-id="${v.id}">
     <div class="head"><span class="ref">${esc(v.ref)}</span><span class="eng">${esc(v.eng_ref)}</span>
       ${b}</div>
-    <p class="text">${esc(v.adb)}</p>
-    <p class="kjv">KJV: ${esc(v.kjv)}</p>
+    <p class="text">${highlight(v.adb, mark)}</p>
+    <p class="kjv">KJV: ${highlight(v.kjv, mark)}</p>
     ${extra}
     <div class="actions">
       <button class="ghost" data-act="copy" data-i18n="copy">${t('copy')}</button>
@@ -376,8 +397,10 @@ async function processPhrase(text) {
     if (best) {
       const also = best.maybe ? [] : best.ranked.filter(r => r.i !== best.i && r.score >= best.score - 0.025 && r.score >= need - 0.03).slice(0, 10);
       also.forEach(r => hits.add(r.i));
-      suggest(best.i, { heard: best.q, score: best.score, also, line, how: best.maybe ? 'maybe' : 'quote',
-                        badge: best.maybe ? ['maybe', { m: matchPercent(best.score) }] : ['match', { m: matchPercent(best.score) }], maybe: best.maybe });
+      // A likely quotation when a long run of the heard words is in the verse word for word; otherwise similar meaning
+      const qt = normalizeTokens(best.q);
+      const how = best.maybe ? 'maybe' : engine._longestRun(qt, best.i) >= Math.max(4, 0.6 * qt.length) ? 'quote' : 'meaning';
+      suggest(best.i, { heard: best.q, score: best.score, also, line, how, badge: KIND_BADGE[how], maybe: best.maybe });
     } else if (repeat) bump(repeat.i, line);
     else if (words(text) >= 2 && words(text) < 5 && !fillerHeavy(text)) {
       // 3) Short famous phrases ("Jesus wept", "Pray without ceasing"): only when the words appear
@@ -421,13 +444,13 @@ function suggest(i, { heard, score = null, badge = null, how = 'quote', also = [
     <div class="also"><div class="also-title" ${i18nAttrs('also', { n: also.length })}>${esc(t('also', { n: also.length }))}</div>
     ${also.map(a => { const x = engine.verse(a.i, a.score); return `
       <div class="alt"><div class="head"><span class="alt-ref">${esc(x.ref)}</span><span class="eng">${esc(x.eng_ref)}</span>
-        <span class="eng">${x.match === null ? "" : x.match + "%"}</span><button class="ghost" data-act="copy-alt" data-i18n="copy" style="margin-left:auto;padding:1px 9px;font-size:12px">${t('copy')}</button></div>
-        <p class="alt-text">${esc(x.adb)}</p><p class="kjv">KJV: ${esc(x.kjv)}</p></div>`; }).join('')}</div>`;
+<button class="ghost" data-act="copy-alt" data-i18n="copy" style="margin-left:auto;padding:1px 9px;font-size:12px">${t('copy')}</button></div>
+        <p class="alt-text">${highlight(x.adb, heard)}</p><p class="kjv">KJV: ${highlight(x.kjv, heard)}</p></div>`; }).join('')}</div>`;
   const extra = `<div class="heard" ${i18nAttrs('heard', { t: heard })}>${esc(t('heard', { t: heard }))}</div><div class="again meta" hidden></div>${alsoHtml}`;
   const box = $('#suggestions');
   if (box.querySelector('.empty')) box.innerHTML = '';
   box.querySelectorAll('.card.new').forEach(c => c.classList.remove('new'));
-  box.insertAdjacentHTML('afterbegin', cardHtml(v, { extra, badge: badge ?? ['match', { m: matchPercent(score) }] }));
+  box.insertAdjacentHTML('afterbegin', cardHtml(v, { extra, badge: badge ?? KIND_BADGE[how], mark: how === 'reference' ? '' : heard }));
   const card = box.firstElementChild;
   if (maybe) card.classList.add('maybe');
   card.dataset.ids = [i, ...also.map(a => a.i)].join(' ');
@@ -435,7 +458,7 @@ function suggest(i, { heard, score = null, badge = null, how = 'quote', also = [
   line?.classList.add('hit');
   navigator.vibrate?.(40);
   session.verses.push({ i, ref: v.ref, eng_ref: v.eng_ref, adb: v.adb, kjv: v.kjv, heard, how, time: clock(),
-                        match: score === null ? null : matchPercent(score), also: also.map(a => engine.verse(a.i, null).ref) });
+                        also: also.map(a => engine.verse(a.i, null).ref) });
   saveSession();
 }
 

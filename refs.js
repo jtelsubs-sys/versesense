@@ -91,10 +91,15 @@ export class RefDetector {
     this.names = names;
     const alt = [...names.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
     this.pattern = new RegExp(`\\b(${alt})\\s*,?\\s*(?:${CHAPTER_WORDS}\\s*)?(\\d{1,3})\\s*(?::|,|\\.|\\s)\\s*(?:${VERSE_WORDS}\\s*)?(\\d{1,3})\\b`, 'g');
-    // typed lookup: "juan 3:16", "1 cor 13:4", "psalm 23 1"
-    this.typedNames = [];
-    for (const [name, book] of names) this.typedNames.push([normBook(name), book]);
-    this.typedNames.sort((a, b) => a[0].length - b[0].length);
+    // typed lookup: full names (book number first) and each book's chapters
+    this.typedMap = new Map();
+    for (const [name, book] of names) { const k = typedKey(name); if (k && !this.typedMap.has(k)) this.typedMap.set(k, book); }
+    this.chapters = new Map();
+    for (const key of index.keys()) {
+      const [b, c] = key.split(':').map(Number);
+      if (!this.chapters.has(b)) this.chapters.set(b, new Set());
+      this.chapters.get(b).add(c);
+    }
   }
 
   // Spoken references anywhere in a sentence -> [{index, said}]
@@ -110,18 +115,98 @@ export class RefDetector {
     return found;
   }
 
-  // A typed reference like "Juan 3:16" -> verse index, or undefined
-  typed(query) {
-    const m = query.match(/^\s*(.+?)\s*(\d+)\s*[:.\s]\s*(\d+)\s*$/);
+  // A typed reference -> verse indices in order, or undefined. Same rules as the PC (references.py):
+  // "Juan 3:16", "Jn 3:16", "John 3 16", "1 Cor 13:4-7", "Awit 23" (whole chapter), "Jude 24", "Pslam 23:1"
+  parse(query) {
+    const m = query.match(TYPED_REF);
     if (!m) return undefined;
-    const key = normBook(m[1] + ' ');
-    if (!key) return undefined;
-    const exact = this.typedNames.find(([n]) => n === key);
-    const hit = exact || this.typedNames.find(([n]) => n.startsWith(key));
-    return hit ? this.index.get(`${hit[1]}:${+m[2]}:${+m[3]}`) : undefined;
+    const book = this.book(m[1]);
+    if (!book) return undefined;
+    let ch = +m[2], vs = m[3], ve = m[4];
+    const chapters = this.chapters.get(book);
+    if (!chapters.has(ch) && chapters.size === 1 && vs === undefined) { vs = String(ch); ch = 1; }   // "Jude 24"
+    if (!chapters.has(ch)) return undefined;
+    const out = [];
+    if (vs === undefined) {   // whole chapter
+      for (let v = 1; out.length < MAX_VERSES; v++) { const i = this.index.get(`${book}:${ch}:${v}`); if (i === undefined) break; out.push(i); }
+    } else {
+      const first = +vs, last = Math.max(first, ve ? +ve : first);
+      for (let v = first; v <= Math.min(last, first + MAX_VERSES - 1); v++) {
+        const i = this.index.get(`${book}:${ch}:${v}`); if (i !== undefined) out.push(i);
+      }
+    }
+    return out.length ? out : undefined;
+  }
+  typed(query) { return this.parse(query)?.[0]; }
+
+  // Book id for a typed name, abbreviation, start of a name or small misspelling
+  book(text) {
+    const key = typedKey(text);
+    if (!key || !/[a-z]/.test(key)) return undefined;
+    if (this.typedMap.has(key)) return this.typedMap.get(key);
+    if (ABBREV.has(key)) return ABBREV.get(key);
+    if (key.replace(/\d/g, '').length >= 3) {   // start of a name: "Deuter", "Corin" (one book only)
+      const found = new Set(); for (const [n, b] of this.typedMap) if (n.startsWith(key)) found.add(b);
+      if (found.size === 1) return [...found][0];
+    }
+    const digits = key.match(/^\d*/)[0], letters = key.slice(digits.length);
+    if (letters.length < 4) return undefined;
+    const limit = letters.length <= 5 ? 1 : 2;   // "Jhon", "Mathew", "Pslam", "Galations"
+    let best = new Set(), bestD = limit + 1;
+    for (const [n, b] of this.typedMap) {
+      const nd = n.match(/^\d*/)[0];
+      if (nd !== digits || n.length - nd.length < 4) continue;
+      const d = edits(letters, n.slice(nd.length), limit);
+      if (d < bestD) { best = new Set([b]); bestD = d; } else if (d === bestD) best.add(b);
+    }
+    return bestD <= limit && best.size === 1 ? [...best][0] : undefined;
   }
 }
 
-function normBook(name) {
-  return name.toLowerCase().replace('iii ', '3').replace('ii ', '2').replace(/^i /, '1').replace(/[^a-z0-9]/g, '');
+const MAX_VERSES = 60;
+const TYPED_REF = /^\s*((?:[1-3]|i{1,3}|first|second|third|1st|2nd|3rd|una|unang|ikalawang?|ikatlong?)?\s*[a-zñ][a-zñ .']*?)\.?\s*(\d{1,3})(?:\s*(?:[:.,]|\s)\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?)?\s*$/i;
+const TYPED_ORDINALS = { first: '1', '1st': '1', una: '1', unang: '1', second: '2', '2nd': '2', ikalawa: '2',
+  ikalawang: '2', third: '3', '3rd': '3', ikatlo: '3', ikatlong: '3' };
+// Common abbreviations (same table as the PC); a leading digit is the book number
+const ABBREV = new Map(Object.entries({
+  1: 'gn ge gen', 2: 'ex exo exod', 3: 'lv lev levit', 4: 'nm nu num bil', 5: 'dt deut deu',
+  6: 'jos josh', 7: 'jdg jgs judg huk hukom', 8: 'ru rth rut', 9: '1sa 1sm 1sam', 10: '2sa 2sm 2sam',
+  11: '1ki 1kgs 1kin 1kings 1ha 1hari', 12: '2ki 2kgs 2kin 2kings 2ha 2hari',
+  13: '1ch 1chr 1chron 1cr 1cro 1cron', 14: '2ch 2chr 2chron 2cr 2cro 2cron', 15: 'ezr', 16: 'ne neh',
+  17: 'es est esth', 18: 'jb', 19: 'ps psa psm pss psalm salmo salmos aw', 20: 'pr prv prov pro kaw',
+  21: 'ec ecc eccl eccles qoh ecl mangangaral', 22: 'sos song ss cant songofsolomon awitnisolomon',
+  23: 'is isa', 24: 'je jer jr', 25: 'la lam pan', 26: 'eze ezk ezek', 27: 'dn dan da', 28: 'ho hos os',
+  29: 'jl joe', 30: 'am', 31: 'ob oba obad abd', 32: 'jnh jon', 33: 'mi mic mik', 34: 'na nah', 35: 'hab hb',
+  36: 'zep zeph zef sof', 37: 'hg hag', 38: 'zec zech zc zac zach', 39: 'ml mal', 40: 'mt mat matt',
+  41: 'mk mr mrk mar mc', 42: 'lk lu luk luc', 43: 'jn jhn joh jo', 44: 'ac act acts hch',
+  45: 'ro rm rom', 46: '1co 1cor', 47: '2co 2cor', 48: 'ga gal', 49: 'eph ep efe ef',
+  50: 'php phil pp flp fil', 51: 'col', 52: '1th 1thes 1thess 1tes', 53: '2th 2thes 2thess 2tes',
+  54: '1ti 1tim', 55: '2ti 2tim', 56: 'ti tit', 57: 'phm phlm flm filem', 58: 'he heb',
+  59: 'jas jm ja stgo sant', 60: '1pe 1pet 1pt 1ped', 61: '2pe 2pet 2pt 2ped',
+  62: '1jn 1jo 1jhn 1joh 1jua', 63: '2jn 2jo 2jhn 2joh 2jua', 64: '3jn 3jo 3jhn 3joh 3jua',
+  65: 'jud jude jd', 66: 're rev rv apoc apo ap pah pahayag revelations',
+}).flatMap(([b, s]) => s.split(' ').map(a => [a, +b])));
+
+function typedKey(name) {
+  const words = name.toLowerCase().trim().split(/\s+/);
+  if (words[0] in TYPED_ORDINALS) words[0] = TYPED_ORDINALS[words[0]];
+  else if (/^i{1,3}$/.test(words[0]) && words.length > 1) words[0] = String(words[0].length);
+  return words.join(' ').replace(/[^a-z0-9ñ]/g, '');
+}
+
+// Typing distance (changed, added, dropped letter, or two letters swapped = 1); limit + 1 when larger
+function edits(a, b, limit) {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let prev2 = null, prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      let d = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] !== b[j - 1]));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d = Math.min(d, prev2[j - 2] + 1);
+      cur.push(d);
+    }
+    if (Math.min(...cur) > limit) return limit + 1;
+    prev2 = prev; prev = cur;
+  }
+  return prev[b.length];
 }

@@ -56,6 +56,9 @@ const S = {
     discover: 'Discover', discover_d: 'Explore and connect with biblical passages.',
     philosophy: 'Technology is the instrument, but Scripture remains the foundation.',
     appearance: 'Appearance', th_dark: 'Midnight Gold', th_light: 'Ivory Gold', th_system: 'System',
+    kind_reference: 'Reference', kind_exact: 'Exact words', kind_quote: 'Likely quotation', kind_meaning: 'Similar meaning',
+    kind_related: 'Related', kind_maybe: 'Possible match', ref_found: 'Reference: {n} verse(s) · ',
+    search_error: 'Search did not work. Reload the page and try again.',
     rare: 'Rare word: “{w}”', rare_maybe: 'Rare word? “{w}”', rare_found: 'Rare word: only in {n} verse(s) · ',
   },
   tl: {
@@ -113,6 +116,9 @@ const S = {
     discover: 'Tuklasin', discover_d: 'Tuklasin at iugnay ang mga talata ng Biblia.',
     philosophy: 'Ang teknolohiya ay kasangkapan, ngunit ang Kasulatan ang nananatiling pundasyon.',
     appearance: 'Itsura', th_dark: 'Midnight Gold', th_light: 'Ivory Gold', th_system: 'Sistema',
+    kind_reference: 'Reperensiya', kind_exact: 'Eksaktong salita', kind_quote: 'Malamang na sipi', kind_meaning: 'Katulad na kahulugan',
+    kind_related: 'Kaugnay', kind_maybe: 'Posibleng tugma', ref_found: 'Reperensiya: {n} talata · ',
+    search_error: 'Hindi gumana ang paghahanap. I-reload ang page at subukan ulit.',
     rare: 'Bihirang salita: “{w}”', rare_maybe: 'Bihirang salita? “{w}”', rare_found: 'Bihirang salita: nasa {n} talata lang · ',
   },
 };
