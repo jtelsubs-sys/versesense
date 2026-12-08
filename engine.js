@@ -63,6 +63,18 @@ async function download(url, onBytes) {
   return out;
 }
 
+const DISTINCT_IDF = 3.0;   // a word this rare is "distinctive" (same as the PC)
+// Longest run of words a (in order) found unbroken in b
+function runOf(a, b) {
+  let best = 0, prev = new Uint16Array(b.length + 1);
+  for (const x of a) {
+    const cur = new Uint16Array(b.length + 1);
+    for (let j = 1; j <= b.length; j++) if (x === b[j - 1]) { cur[j] = prev[j - 1] + 1; if (cur[j] > best) best = cur[j]; }
+    prev = cur;
+  }
+  return best;
+}
+
 export class Engine {
   constructor() {
     this.ready = false;        // Bible data loaded (keyword search works)
@@ -232,7 +244,7 @@ export class Engine {
   async search(query) {
     query = query.trim();
     if (!query) return { results: [], same: 0 };
-    const refs = this.refs.parse(query);   // "Jn 3:16-18", "Awit 23", "1 Cor 13:4"
+    const refs = this.refs.parse(query) || this.refs.spokenTyped(query);   // "Jn 3:16-18", "Awit 23", "Singko, bente otso ng Mateo"
     if (refs) return { results: refs.map(i => ({ ...this.verse(i, null), kind: 'reference' })), same: 0, reference: refs.length };
     // A short search with a rare word: those verses go first, marked
     const rare = query.split(/\s+/).length <= 3 ? this.rareHits(query) : [];
@@ -260,8 +272,10 @@ export class Engine {
   // meaning = a clear meaning match (scored like a Normal live suggestion); otherwise related.
   _kind(qTokens, r) {
     const run = this._longestRun(qTokens, r.i);
-    if (qTokens.length >= 2 && run === qTokens.length) return 'exact';
-    if (run >= Math.max(4, 0.6 * qTokens.length)) return 'quote';
+    if (qTokens.length >= 2 && run === qTokens.length) return 'exact';     // one word alone is not a "phrase"
+    const distinct = this._sharedDistinct(qTokens, r.i);
+    if (run >= Math.max(4, 0.6 * qTokens.length) && (distinct >= 1 || run >= 6)) return 'quote';
+    if (run >= 3 && qTokens.length >= 4 && distinct >= 2) return 'partial';   // a few words word for word
     return this.modelReady && qTokens.length >= 3 && r.score >= MEANING_MIN ? 'meaning' : 'related';
   }
 
@@ -287,15 +301,27 @@ export class Engine {
   }
 
   _longestRun(qTokens, i) {
-    let best = 0;
     qTokens = qTokens.map(wordRoot);
-    for (const t of [roots(this.verses[i][3]), roots(this.verses[i][4])]) {
-      let prev = new Uint16Array(t.length + 1);
-      for (const a of qTokens) {
-        const cur = new Uint16Array(t.length + 1);
-        for (let j = 1; j <= t.length; j++) if (a === t[j - 1]) { cur[j] = prev[j - 1] + 1; if (cur[j] > best) best = cur[j]; }
-        prev = cur;
-      }
+    return Math.max(runOf(qTokens, roots(this.verses[i][3])), runOf(qTokens, roots(this.verses[i][4])));
+  }
+
+  // How many distinctive (not common) words of the search are in verse i (ADB or KJV)
+  _sharedDistinct(qTokens, i) {
+    const vt = new Set([...roots(this.verses[i][3]), ...roots(this.verses[i][4])]);
+    return new Set(qTokens.filter(t => (this.idf.get(t) || 0) >= DISTINCT_IDF).map(wordRoot).filter(r => vt.has(r))).size;
+  }
+
+  // Live verification (same measures as the PC's verify.py): how the words heard after a reference relate to
+  // verse i: longest unbroken run (and in which translation), distinctive words shared, share of the verse covered
+  evidence(text, i) {
+    const q = normalizeTokens(text), qr = q.map(wordRoot);
+    const distinct = new Set(q.filter(t => (this.idf.get(t) || 0) >= DISTINCT_IDF).map(wordRoot));
+    let best = { run: 0, shared: 0, coverage: 0, heard: q.length, tr: null };
+    for (const [tr, txt] of [['ADB', this.verses[i][3]], ['KJV', this.verses[i][4]]]) {
+      const t = roots(txt), set = new Set(t);
+      const run = runOf(qr, t), shared = [...distinct].filter(x => set.has(x)).length;
+      if (run > best.run || (run === best.run && shared > best.shared))
+        best = { run, shared, coverage: run / Math.max(1, t.length), heard: q.length, tr };
     }
     return best;
   }

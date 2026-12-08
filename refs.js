@@ -1,4 +1,6 @@
-// Bible reference detection for VerseSense mobile (port of spoken_refs.py).
+// Bible reference detection for VerseSense mobile. Spoken references: spoken.js (same parser as the PC's
+// spoken_refs.py, both orders, Spanish-derived numbers). Typed references: parse() below.
+import { SpokenRefs } from './spoken.js';
 // Understands typed refs ("Juan 3:16", "1 cor 13:4") and spoken ones in English, Tagalog
 // and Spanish-style numbers ("John chapter three verse sixteen", "Juan kapitulo tres talata dies y seis").
 
@@ -89,6 +91,7 @@ export class RefDetector {
       if (NUMBERED[book]) for (let k = 0; k < NUMBERED[book]; k++) names.set(`${k + 1} ${name}`, book + k);
     }
     this.names = names;
+    this.spoken = new SpokenRefs(books, index);
     const alt = [...names.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
     this.pattern = new RegExp(`\\b(${alt})\\s*,?\\s*(?:${CHAPTER_WORDS}\\s*)?(\\d{1,3})\\s*(?::|,|\\.|\\s)\\s*(?:${VERSE_WORDS}\\s*)?(\\d{1,3})\\b`, 'g');
     // typed lookup: full names (book number first) and each book's chapters
@@ -102,8 +105,22 @@ export class RefDetector {
     }
   }
 
-  // Spoken references anywhere in a sentence -> [{index, said}]
+  // Spoken references anywhere in a sentence -> [{index, said, start, weak, pattern, alternatives}]
+  // (only verses that exist; "weak" = the book name is also an everyday word, or the numbers were split)
   find(text) {
+    const out = [];
+    for (const d of this.spoken.detect(text)) {
+      if (!d.valid || d.chapter_only) continue;
+      const i = this.index.get(`${d.book}:${d.chapter}:${d.verse}`);
+      if (i !== undefined && !out.some(f => f.index === i))
+        out.push({ index: i, said: d.spoken, start: d.start, weak: d.everyday, pattern: d.pattern, ref: d.ref,
+                   alternatives: d.alternatives.map(a => this.index.get(a.join(':'))).filter(x => x !== undefined) });
+    }
+    return out;
+  }
+
+  // The older pattern-based finder (kept for comparison; no longer used by the app)
+  findOld(text) {
     let t = wordsToNumbers(text);
     t = t.replace(new RegExp(`\\b(${Object.keys(ORDINALS).join('|')})\\s+`, 'g'), (_, w) => ORDINALS[w] + ' ');
     t = t.replace(/\b(sa|ang|kay|in|of|the)\s+/g, ' ').replace(/\s+/g, ' ');
@@ -138,6 +155,15 @@ export class RefDetector {
     return out.length ? out : undefined;
   }
   typed(query) { return this.parse(query)?.[0]; }
+
+  // A reference typed the way it is said ("Singko, bente otso ng Mateo"): only when it is (nearly) all that was typed
+  spokenTyped(query) {
+    const found = this.spoken.detect(query).filter(d => d.valid && !d.chapter_only);
+    if (found.length !== 1 || found[0].end - found[0].start < 0.6 * query.trim().length) return undefined;
+    const d = found[0], out = [];
+    for (let v = d.verse; v <= (d.verse_end || d.verse); v++) { const i = this.index.get(`${d.book}:${d.chapter}:${v}`); if (i !== undefined) out.push(i); }
+    return out.length ? out : undefined;
+  }
 
   // Book id for a typed name, abbreviation, start of a name or small misspelling
   book(text) {

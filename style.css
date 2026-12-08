@@ -178,3 +178,11 @@ mark { background: var(--gold-soft); color: inherit; border-radius: 3px; padding
 .theme-choice { display: inline-flex; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--panel); }
 .theme-choice button { border: 0; background: transparent; color: var(--muted); font: 600 12px var(--sans); padding: 6px 11px; cursor: pointer; }
 .theme-choice button.on { background: var(--gold-soft); color: var(--gold2); }
+
+/* Spoken reference status (checked with the words that follow) */
+.badge.st-possible { background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+.badge.st-verifying { background: transparent; color: var(--gold2); border: 1px dashed var(--gold-border); }
+.badge.st-confirmed { background: var(--gold-soft); color: var(--gold2); border: 1px solid var(--gold-border); }
+.badge.st-review, .badge.st-uncertain { background: transparent; color: var(--danger-ink); border: 1px solid var(--danger-line); }
+.st-note { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.st-note.warn { color: var(--danger-ink); }
