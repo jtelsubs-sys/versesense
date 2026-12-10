@@ -53,6 +53,7 @@ const NUMBER_LABEL = new Set(['number', 'numero', 'no', 'bilang']);
 const TO_BOOK = new Set(['ng', 'nang', 'sa', 'of', 'in', 'from', 'ni', 'kay', 'the', 'ang', 'aklat', 'sulat', 'libro', 'book',
   'gospel', 'ebanghelyo', 'mga', 'taga', 'letter', 'epistle', 'according', 'to', 'ayon', 'de', 'del']);
 const RANGE_WORDS = new Set(['to', 'through', 'hanggang', 'until', 'hasta', '-', '–', '—']);
+const DASHES = new Set(['-', '–', '—']);   // speech-to-text often writes "4-1 ng Filipos" for chapter 4, verse 1
 const ORDINAL_WORDS = { first: 1, '1st': 1, una: 1, unang: 1, primera: 1, primero: 1, i: 1, second: 2, '2nd': 2,
   ikalawa: 2, ikalawang: 2, segunda: 2, segundo: 2, ii: 2, third: 3, '3rd': 3, ikatlo: 3, ikatlong: 3, tercera: 3,
   tercero: 3, iii: 3 };
@@ -197,6 +198,9 @@ function assembleNumbers(raw) {
   return out;
 }
 
+// A dash right after a number, then another number: "4-1"
+const dashNumber = (toks, k) => k + 1 < toks.length && toks[k].k === 'p' && DASHES.has(toks[k].v) && toks[k + 1].k === 'n' && toks[k - 1]?.k === 'n';
+
 function edits(a, b, limit = 2) {
   if (Math.abs(a.length - b.length) > limit) return limit + 1;
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -322,9 +326,10 @@ export class SpokenRefs {
       const [chTok, jj, chLabel] = this.number(toks, j, CHAPTER_WORDS);
       j = jj;
       if (!chTok) continue;
-      const j2 = SpokenRefs.skip(toks, j, S2, 2);
+      let j2 = SpokenRefs.skip(toks, j, S2, 2);
+      if (dashNumber(toks, j) && this.valid(b.book, chTok.v, toks[j + 1].v)) j2 = j + 1;   // "Filipos 4-1" = 4:1
       const [vsTok, j3, vsLabel] = this.number(toks, j2, VERSE_WORDS);
-      if (vsTok && (j2 === j || [':', ',', '.'].includes(toks[j2 - 1].v) || vsLabel)) {
+      if (vsTok && (j2 === j || [':', ',', '.'].includes(toks[j2 - 1].v) || vsLabel || DASHES.has(toks[j2 - 1].v))) {
         const [end, j4] = this.rangeEnd(toks, j3);
         add(b.book, chTok, vsTok, 'book_chapter_verse', !!(chLabel || vsLabel), [k, j4], b, end);
       } else chapterOnly.push([b.book, chTok, !!chLabel, [k, j], b]);
@@ -335,7 +340,9 @@ export class SpokenRefs {
       if (used.has(k)) continue;
       const [first, j, label1] = this.number(toks, k, CV);
       if (!first || (label1 === null && toks[k].k !== 'n')) continue;
-      const j2 = SpokenRefs.skip(toks, j, S3, 2);
+      let j2 = SpokenRefs.skip(toks, j, S3, 2);
+      const dash = (label1 === null || CHAPTER_WORDS.has(label1)) && dashNumber(toks, j);
+      if (dash) j2 = j + 1;                     // "4-1 ng Filipos" (checked below: the verse must exist)
       const labels2 = label1 === null || CHAPTER_WORDS.has(label1) ? VERSE_WORDS : CHAPTER_WORDS;
       const [second, j3a, label2] = this.number(toks, j2, labels2);
       if (!second || (label1 !== null && VERSE_WORDS.has(label1) && label2 === null)) continue;
@@ -343,6 +350,7 @@ export class SpokenRefs {
       const j4 = SpokenRefs.skip(toks, j3, S4, 5);
       if (!books.has(j4)) continue;
       const b = books.get(j4);
+      if (dash && !this.valid(b.book, first.v, second.v)) continue;
       if (label1 !== null && VERSE_WORDS.has(label1)) add(b.book, second, first, 'verse_chapter_book', true, [k, b.after], b);
       else add(b.book, first, second, 'chapter_verse_book', !!(label1 || label2), [k, b.after], b, vsEnd);
     }
