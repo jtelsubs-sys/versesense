@@ -48,10 +48,11 @@ for (const w of [...Object.keys(ONES), ...Object.keys(TENS), ...Object.keys(HUND
 
 const CHAPTER_WORDS = new Set(['chapter', 'chapters', 'kapitulo', 'kabanata', 'capitulo', 'kap', 'chap', 'kab']);
 const VERSE_WORDS = new Set(['verse', 'verses', 'talata', 'bersikulo', 'versikulo', 'bersikolo', 'versiculo', 'bersiculo',
-  'vs', 'v', 'berso', 'verso', 'bersikulong', 'talatang']);
+  'vs', 'v', 'berso', 'verso', 'bersikulong', 'talatang', 'ayat']);
 const NUMBER_LABEL = new Set(['number', 'numero', 'no', 'bilang']);
 const TO_BOOK = new Set(['ng', 'nang', 'sa', 'of', 'in', 'from', 'ni', 'kay', 'the', 'ang', 'aklat', 'sulat', 'libro', 'book',
-  'gospel', 'ebanghelyo', 'mga', 'taga', 'letter', 'epistle', 'according', 'to', 'ayon', 'de', 'del']);
+  'gospel', 'ebanghelyo', 'mga', 'taga', 'letter', 'epistle', 'according', 'to', 'ayon', 'de', 'del',
+  'po', 'ho', 'yung', 'iyong', 'nung', 'noong']);   // "1-20 po ng Santiago"
 const RANGE_WORDS = new Set(['to', 'through', 'hanggang', 'until', 'hasta', '-', '–', '—']);
 const DASHES = new Set(['-', '–', '—']);   // speech-to-text often writes "4-1 ng Filipos" for chapter 4, verse 1
 const ORDINAL_WORDS = { first: 1, '1st': 1, una: 1, unang: 1, primera: 1, primero: 1, i: 1, second: 2, '2nd': 2,
@@ -85,8 +86,19 @@ export const EXTRA_BOOK_NAMES = {
   zefanias: 36, haggai: 37, hagai: 37, hageo: 37, zechariah: 38, zacarias: 38, malachi: 39,
   malakias: 39, malaquias: 39, titus: 56, tito: 56, philemon: 57, filemon: 57, jude: 65,
   judas: 65, efeso: 49, filipos: 50, colosas: 51, galacia: 48, hebreo: 58, corinto: 46,
-  tesalonica: 52, cronica: 13,
+  tesalonica: 52, cronica: 13, ephesus: 49, efesus: 49, proverbio: 20, galasia: 48,
 };
+// Abbreviations heard (or written by speech-to-text) before a number: "1 Cor. 13:4", "Rom 12:9" (same as the PC)
+const ABBREVIATIONS = {
+  gen: 1, exo: 2, exod: 2, lev: 3, num: 4, deut: 5, josh: 6, judg: 7, huk: 7, sam: 9, kgs: 11, chr: 13, chron: 13,
+  cron: 13, neh: 16, esth: 17, psa: 19, prov: 20, eccl: 21, jer: 24, lam: 25, ezek: 26, obad: 31, mic: 33, nah: 34,
+  hab: 35, zeph: 36, zech: 38, mal: 39, matt: 40, mat: 40, mrk: 41, luk: 42, jhn: 43, rom: 45, cor: 46, kor: 46,
+  gal: 48, eph: 49, efe: 49, phil: 50, fil: 50, col: 51, kol: 51, thess: 52, thes: 52, tes: 52, tim: 54, tit: 56,
+  phlm: 57, heb: 58, jas: 59, pet: 60, ped: 60, rev: 66, apoc: 66, apok: 66,
+};
+// Before chapter and verse said without a book ("dun sa 12.9"), when the book was named a little earlier
+const CONTEXT_CUES = new Set(['sa', 'ang', 'ng', 'yung', 'iyong', 'nung', 'po', 'ni', 'in', 'at', 'verse', 'talata',
+  'basahin', 'tingnan', 'sabi', 'read', 'ayon']);
 const NUMBERED = { 9: 2, 11: 2, 13: 2, 46: 2, 52: 2, 54: 2, 60: 2, 62: 3 };
 const EVERYDAY_BOOK_WORDS = new Set(['gawa', 'awit', 'bilang', 'hukom', 'mangangaral', 'pahayag', 'hari', 'job', 'mark',
   'acts', 'numbers', 'judges', 'kings', 'james', 'juan', 'john', 'amos', 'joel', 'daniel']);
@@ -245,12 +257,13 @@ export class SpokenRefs {
     this.baseNames = names;
     this.numberedBase = numbered;
     this.singleWords = new Map([...names].filter(([n]) => !n.includes(' ') && n.length >= 5));
+    this.closeNames = [[...this.singleWords], [...this.singleWords].filter(([, b]) => NUMBERED[b])];   // all / numbered books
   }
 
   valid(b, c, v) { return this.index.has(`${b}:${c}:${v}`); }
   bookName(b) { return this.books[b - 1][0]; }
 
-  bookAt(toks, k) {
+  bookAt(toks, k, fuzzy = true) {
     let ordinal = null, j = k;
     const t = toks[k];
     if (t.k === 'n' && t.v >= 1 && t.v <= 3 && !t.info.compound) { ordinal = t.v; j = k + 1; }
@@ -269,16 +282,83 @@ export class SpokenRefs {
         return { book, after: start + size, span: [words[0].s, words[words.length - 1].e], how: 'name' };
       }
     }
-    if (t.k === 'w' && t.v.length >= 5 && !NOT_BOOKS.has(t.v) && !NUMBER_WORDS.has(t.v)) {
-      const limit = t.v.length < 8 ? 1 : 2;
-      let best = new Set(), bestD = limit + 1;
-      for (const [name, book] of this.singleWords) {
-        const d = edits(t.v, name, limit);
-        if (d < bestD) { best = new Set([book]); bestD = d; } else if (d === bestD) best.add(book);
+    for (const start of (ordinal ? [j, k] : [k])) {               // "Cor. 13:4", "1 Cor 13:4"
+      const w = toks[start];
+      if (!w || w.k !== 'w' || !has(ABBREVIATIONS, w.v)) continue;
+      let after = start + 1;
+      if (after < toks.length && toks[after].k === 'p' && toks[after].v === '.') after++;
+      if (after < toks.length && toks[after].k === 'n') {
+        const book = ABBREVIATIONS[w.v];
+        if (start === j && ordinal) {
+          if (ordinal > (NUMBERED[book] || 0)) continue;
+          return { book: book + ordinal - 1, after, span: [toks[k].s, w.e], how: 'abbreviation' };
+        }
+        return { book, after, span: [w.s, w.e], how: 'abbreviation' };
       }
-      if (bestD <= limit && best.size === 1) return { book: [...best][0], after: k + 1, span: [t.s, t.e], how: 'close_spelling' };
+    }
+    if (!fuzzy) return null;
+    for (const start of (ordinal ? [j, k] : [k])) {               // "Purinto" / "unang Purinto", "Korintosis"
+      const w = toks[start];
+      if (!w || w.k !== 'w' || w.v.length < 5 || NOT_BOOKS.has(w.v) || NUMBER_WORDS.has(w.v)) continue;
+      const book = this.closeBook(w.v, !!(ordinal && start === j));
+      if (book === null) continue;
+      if (start === j && ordinal) {
+        if (ordinal > (NUMBERED[book] || 0)) continue;
+        return { book: book + ordinal - 1, after: start + 1, span: [toks[k].s, w.e], how: 'close_spelling' };
+      }
+      return { book, after: start + 1, span: [w.s, w.e], how: 'close_spelling' };
     }
     return null;
+  }
+
+  // A book name heard with a small mistake ("Pilipus", "unang Purinto") or extra letters at the end ("Korintosis").
+  // After "unang/ikalawang" only the numbered books are possible, so 2 mistakes are allowed there.
+  closeBook(word, numberedOnly = false) {
+    const limit = numberedOnly || word.length >= 8 ? 2 : 1;
+    const names = this.closeNames[numberedOnly ? 1 : 0];
+    let best = new Set(), bestD = limit + 1;
+    for (const [name, book] of names) {
+      const d = edits(word, name, limit);
+      if (d < bestD) { best = new Set([book]); bestD = d; } else if (d === bestD) best.add(book);
+    }
+    if (bestD <= limit && best.size === 1) return [...best][0];
+    const longer = new Set(names.filter(([n]) => n.length >= 6 && word.startsWith(n) && word.length <= n.length + 4).map(([, b]) => b));
+    return longer.size === 1 ? [...longer][0] : null;
+  }
+
+  // Chapter and verse without a book at token k ("12.9", "15-2", "4 versikulo 31"): only after a cue word or at the
+  // start of a sentence, not for amounts or times, and only when that verse exists in the book
+  contextNumbers(text, toks, k, book) {
+    const prev = k ? toks[k - 1] : null;
+    if (prev && !(prev.k === 'p' || (prev.k === 'w' && (CONTEXT_CUES.has(prev.v) || CHAPTER_WORDS.has(prev.v))))) return null;
+    const [first, j, label1] = this.number(toks, k, CHAPTER_WORDS);
+    if (!first || (label1 === null && !(first.info.systems.length === 1 && first.info.systems[0] === 'digits'))) return null;
+    let second, end, label2 = null;
+    if (j < toks.length && toks[j].k === 'p' && (toks[j].v === ':' || toks[j].v === '.' || DASHES.has(toks[j].v)) &&
+        j + 1 < toks.length && toks[j + 1].k === 'n' && toks[j].e === toks[j + 1].s && toks[j].s === first.e) {
+      second = toks[j + 1]; end = j + 2;                       // "12.9" written together
+    } else {
+      [second, end, label2] = this.number(toks, j, VERSE_WORDS);
+      if (!second || label2 === null) return null;            // two numbers alone ("13 at 9", "3, 2, 1") are not enough
+    }
+    const after = text.slice(second.e, second.e + 12).toLowerCase();
+    if (/^\s*(%|percent|porsyento|am\b|pm\b|o'clock|dollars?|pesos?|na\s+lang)/.test(after)) return null;
+    if (!this.valid(book, first.v, second.v)) return null;
+    return [first, second, end, !!(label1 || label2)];
+  }
+
+  // Books named by a full name ("ng Roma"), for the context of a later "dun sa 12.9" (not everyday words)
+  bookMentions(text) {
+    const toks = tokenize(text), out = [];
+    for (let k = 0; k < toks.length; k++) {
+      if (toks[k].k !== 'w') continue;
+      const b = this.bookAt(toks, k, false);
+      if (b && b.how === 'name') {
+        const said = stripAccents(text.slice(b.span[0], b.span[1]).toLowerCase()).split(/\s+/).filter(Boolean);
+        if (said.length && !EVERYDAY_BOOK_WORDS.has(said[said.length - 1])) out.push(b.book);
+      }
+    }
+    return out;
   }
 
   static skip(toks, k, allowed, most) {
@@ -308,7 +388,7 @@ export class SpokenRefs {
   }
 
   // Every reference in the text, in order (see spoken_refs.py detect() for the fields)
-  detect(text) {
+  detect(text, contextBook = null) {
     const toks = tokenize(text);
     const found = [], used = new Set(), books = new Map();
     for (let k = 0; k < toks.length; k++) if (toks[k].k === 'w' || toks[k].k === 'n') { const b = this.bookAt(toks, k); if (b) books.set(k, b); }
@@ -355,6 +435,17 @@ export class SpokenRefs {
       else add(b.book, first, second, 'chapter_verse_book', !!(label1 || label2), [k, b.after], b, vsEnd);
     }
     for (const [book, chTok, markers, span, info] of chapterOnly) add(book, chTok, null, 'book_chapter_verse', markers, span, info);
+    if (contextBook !== null && this.chapters.has(contextBook)) {   // "dun sa 12.9": in the book named earlier
+      for (let k = 0; k < toks.length; k++) {
+        if (used.has(k) || used.has(k + 1) || used.has(k + 2)) continue;
+        const hit = this.contextNumbers(text, toks, k, contextBook);
+        if (hit) {
+          const [chTok, vsTok, end, markers] = hit;
+          add(contextBook, chTok, vsTok, 'chapter_verse_context', markers, [k, end],
+            { book: contextBook, after: end, span: [toks[k].s, toks[k].s], how: 'context' });
+        }
+      }
+    }
     found.sort((a, b) => a.start - b.start);
     return found;
   }
@@ -387,8 +478,9 @@ export class SpokenRefs {
     const valid = this.valid(book, ch, vs);
     for (const other of this.similarBooks(book)) if (this.valid(other, ch, vs)) alternatives.push([other, ch, vs]);
     if (!valid) alternatives = alternatives.filter(a => this.valid(...a));
-    const bookWords = stripAccents(spokenBook.toLowerCase()).split(/\s+/);
-    const everyday = EVERYDAY_BOOK_WORDS.has(bookWords[bookWords.length - 1]) || binfo.how === 'close_spelling';
+    const bookWords = stripAccents(spokenBook.toLowerCase()).split(/\s+/).filter(Boolean);
+    const everyday = !bookWords.length || EVERYDAY_BOOK_WORDS.has(bookWords[bookWords.length - 1])
+      || ['close_spelling', 'abbreviation', 'context'].includes(binfo.how);
     const endV = vsEnd && vsEnd > vs && this.valid(book, ch, vsEnd) ? vsEnd : null;
     return { book, chapter: ch, verse: vs, verse_end: endV, ref: `${this.bookName(book)} ${ch}:${vs}${endV ? `-${endV}` : ''}`,
       pattern, markers, spoken, spoken_book: spokenBook, book_match: binfo.how, numbers, start, end, valid,

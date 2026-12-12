@@ -172,7 +172,7 @@ const MIN_WORDS = 3;                    // phrases this long or longer are check
 const FILLER = new Set('po opo lang naman ba na yung nga sige okay ok yes oo hindi wait ready sorry teka ano eh ah uh um kasi din rin pala talaga diba ha hm hmm yeah yup nope mm'.split(' '));
 const fillerHeavy = q => { const w = q.toLowerCase().split(/\s+/).map(x => x.replace(/[.,!?;:"']/g, '')).filter(Boolean); return w.length < 8 && w.filter(x => FILLER.has(x)).length * 2 >= w.length; };
 const REPEAT_WINDOW = 10 * 60 * 1000;   // same verse again within 10 min: move its card up, no duplicate
-const live = { on: false, rec: null, hadAudio: false, restarts: 0, lastError: '', prev: '', prevHits: new Set(), verifying: [], recent: new Map(), lastBump: new Map(), carded: new Map(), queue: Promise.resolve(), wake: null };
+const live = { on: false, rec: null, hadAudio: false, restarts: 0, lastError: '', prev: '', prevHits: new Set(), verifying: [], ctxBook: null, recent: new Map(), lastBump: new Map(), carded: new Map(), queue: Promise.resolve(), wake: null };
 
 $('#lang').value = store.get('lang', 'fil-PH');
 $('#sens').value = store.get('sens', '0.955');
@@ -382,13 +382,22 @@ async function processPhrase(text) {
 
   // 1) spoken references: "Juan 3:16", "Singko, bente otso ng Mateo", "John chapter three verse sixteen"
   //    Each one is then checked with the words that follow (Possible reference -> Reference confirmed).
-  const own = engine.refs.find(text);
+  //    "Dun sa 12.9" (no book): read in the book named in the last 10 minutes. That book is only a guess (the
+  //    speaker may have moved on), so no card shows until the words read after it are that verse.
+  const named = engine.refs.spoken.bookMentions(`${live.prev} ${text}`);
+  if (named.length) live.ctxBook = { book: named[named.length - 1], at: Date.now() };
+  const ctx = live.ctxBook && Date.now() - live.ctxBook.at < CONTEXT_BOOK_MS ? live.ctxBook.book : null;
+  const own = engine.refs.find(text, ctx);
   feedVerifications(own.length ? text.slice(0, own[0].start) : text, own.length > 0);
-  for (const r of engine.refs.find(`${live.prev} ${text}`)) {
+  const offset = live.prev.length + 1;     // where this phrase starts in "previous + this"
+  for (const r of engine.refs.find(`${live.prev} ${text}`, ctx)) {
+    if (r.end <= offset) continue;           // all in the previous phrase: already handled there (as on the PC)
+    if (!(r.weak && (r.bookMatch === 'name' || r.bookMatch === 'learned'))) live.ctxBook = { book: r.book, at: Date.now() };   // not "ako bilang isang"
     hits.add(r.index);
     if (live.prevHits.has(r.index)) continue;
-    suggest(r.index, { heard: r.said, badge: ['st_possible'], how: 'reference', line });
     const mine = own.find(o => o.index === r.index);      // said in this phrase: the words after it count too
+    if (r.bookMatch === 'context') { startVerification(r, mine ? text.slice(mine.start) : '', line); continue; }
+    suggest(r.index, { heard: r.said, badge: ['st_possible'], how: 'reference', line });
     startVerification(r, mine ? text.slice(mine.start) : '');
   }
 
@@ -492,18 +501,21 @@ function suggest(i, { heard, score = null, badge = null, how = 'quote', also = [
 }
 
 // ---------- checking a spoken reference with the words that follow (same rules as the PC's verify.py) ----------
-const VERIFY_PHRASES = 6, VERIFY_MS = 75000;
+const VERIFY_PHRASES = 6, VERIFY_MS = 75000, CONTEXT_BOOK_MS = 600000;
 function strength(ev) {
   if (!ev) return null;
   const { run, heard, coverage, shared } = ev;
   if (run >= 7 || (run >= 4 && run >= 0.4 * Math.max(1, heard)) || (run >= 3 && (coverage >= 0.5 || heard <= 4))) return 'strong';
   return shared >= 2 || run >= 3 ? 'partial' : null;
 }
-function startVerification(r, after) {
-  const card = document.querySelector(`#suggestions .card[data-ids~="${r.index}"]`);
-  if (!card || live.verifying.some(v => v.i === r.index)) return;
-  const v = { i: r.index, card, heard: '', phrases: 0, until: Date.now() + VERIFY_MS, status: 'possible' };
-  card.dataset.status = 'possible';
+function startVerification(r, after, hiddenLine = null) {
+  if (live.verifying.some(v => v.i === r.index)) return;
+  const card = hiddenLine ? null : document.querySelector(`#suggestions .card[data-ids~="${r.index}"]`);
+  if (!card && !hiddenLine) return;
+  // hidden: "dun sa 12.9" in the book named earlier, followed without a card until its words are read
+  const v = { i: r.index, card, heard: '', phrases: 0, until: Date.now() + VERIFY_MS, status: 'possible',
+              hidden: hiddenLine ? { said: r.said, line: hiddenLine } : null };
+  if (card) card.dataset.status = 'possible';
   live.verifying.push(v);
   // the reference and the reading in one phrase: "Juan 3:16, sapagka't gayon na lamang..."
   const rest = after ? after.replace(r.said, '') : '';
@@ -521,6 +533,13 @@ function feedOne(v, text, counts) {
   if (counts) v.phrases++;
   const ev = engine.evidence(v.heard, v.i);
   const s = strength(ev);
+  if (v.hidden) {                                   // shown only once the verse itself is read
+    if (s !== 'strong') return;
+    suggest(v.i, { heard: v.hidden.said, badge: ['st_possible'], how: 'reference', line: v.hidden.line });
+    v.card = document.querySelector(`#suggestions .card[data-ids~="${v.i}"]`);
+    v.hidden = null;
+    if (!v.card) { endVerification(v); return; }
+  }
   if (s === 'strong') { setStatus(v, 'confirmed', ev.tr); endVerification(v); }
   else if (s === 'partial' && v.status === 'possible') setStatus(v, 'verifying');
 }
@@ -532,6 +551,7 @@ function endVerification(v) {
 function otherVerseQuoted(i) {
   for (const v of [...live.verifying]) {
     if (v.i === i) continue;
+    if (v.hidden) { endVerification(v); continue; }        // a guess with no card: another verse is read, drop it
     const ev = engine.evidence(v.heard, v.i);
     if (strength(ev) === 'strong') continue;
     setStatus(v, 'review', null, engine.verse(i, null).ref);
@@ -599,7 +619,7 @@ function i18nAttrs(key, vars) { return `data-i18n="${key}" data-i18n-vars='${esc
 $('#new-session').onclick = () => {
   saveSession();
   session = newSession();
-  live.prev = ''; live.prevHits = new Set(); live.verifying = []; live.recent.clear(); live.lastBump.clear(); live.carded.clear();
+  live.prev = ''; live.prevHits = new Set(); live.verifying = []; live.ctxBook = null; live.recent.clear(); live.lastBump.clear(); live.carded.clear();
   $('#suggestions').innerHTML = `<div class="empty" data-i18n="empty_suggest">${esc(t('empty_suggest'))}</div>`;
   $('#transcript').innerHTML = '';
   const toast = $('#toast'); toast.textContent = t('session_saved'); toast.hidden = false;

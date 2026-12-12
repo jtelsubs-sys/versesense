@@ -107,13 +107,13 @@ export class RefDetector {
 
   // Spoken references anywhere in a sentence -> [{index, said, start, weak, pattern, alternatives}]
   // (only verses that exist; "weak" = the book name is also an everyday word, or the numbers were split)
-  find(text) {
+  find(text, contextBook = null) {
     const out = [];
-    for (const d of this.spoken.detect(text)) {
+    for (const d of this.spoken.detect(text, contextBook)) {
       if (!d.valid || d.chapter_only) continue;
       const i = this.index.get(`${d.book}:${d.chapter}:${d.verse}`);
       if (i !== undefined && !out.some(f => f.index === i))
-        out.push({ index: i, said: d.spoken, start: d.start, weak: d.everyday, pattern: d.pattern, ref: d.ref,
+        out.push({ index: i, book: d.book, bookMatch: d.book_match, said: d.spoken, start: d.start, end: d.end, weak: d.everyday, pattern: d.pattern, ref: d.ref,
                    alternatives: d.alternatives.map(a => this.index.get(a.join(':'))).filter(x => x !== undefined) });
     }
     return out;
