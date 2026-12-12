@@ -139,6 +139,7 @@ mark { background: var(--gold-soft); color: inherit; border-radius: 3px; padding
 .notice.help li { margin-bottom: 6px; }
 .transcript-box { margin: 10px 0 20px; color: var(--muted); font-size: 13.5px; }
 .transcript-box summary { cursor: pointer; padding: 6px 2px; }
+.order-btn { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 9px; font: 600 12px var(--sans); padding: 5px 10px; margin: 4px 0 8px; cursor: pointer; }
 #transcript p { margin: 0 0 6px; } #transcript .t { font-size: 11px; margin-right: 6px; }
 #transcript .hit { background: var(--hl); border-radius: 4px; color: var(--ink); }
 .foot { color: var(--muted); font-size: 11.5px; text-align: center; padding: 18px 0 24px; }

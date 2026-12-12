@@ -260,7 +260,16 @@ function startListening(fromTap = true) {
     let interim = '';
     for (let k = e.resultIndex; k < e.results.length; k++) {
       const r = e.results[k];
-      if (r.isFinal) { const text = r[0].transcript.trim(); if (text) live.queue = live.queue.then(() => processPhrase(text)).catch(() => {}); }
+      if (r.isFinal) {
+        const text = r[0].transcript.trim();
+        // Some Android phones send the same finished phrase again: skip it if just heard (within 8 seconds)
+        const same = live.lastFinal && Date.now() - live.lastFinal.at < 8000 &&
+          live.lastFinal.text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+        if (text && !same) {
+          live.lastFinal = { text, at: Date.now() };
+          live.queue = live.queue.then(() => processPhrase(text)).catch(() => {});
+        }
+      }
       else interim += r[0].transcript;
     }
     $('#interim').textContent = interim || t('listening');
@@ -344,13 +353,22 @@ function stopListening() {
 }
 function setMicLabel(key) { $('#mic-label').dataset.i18n = key; $('#mic-label').textContent = t(key); }
 
+// Newest line at the top (default) or the bottom, kept on this phone
+let newestTop = store.get('hears-order', 'top') !== 'bottom';
+function showOrder() { const b = $('#order-btn'); b.dataset.i18n = newestTop ? 'order_top' : 'order_bottom'; b.textContent = t(b.dataset.i18n); }
+$('#order-btn').onclick = () => {
+  newestTop = !newestTop; store.set('hears-order', newestTop ? 'top' : 'bottom');
+  const box = $('#transcript'); [...box.children].reverse().forEach(p => box.append(p));
+  showOrder();
+};
+showOrder();
 function logLine(text, cls = '') {
   const box = $('#transcript');
   const p = document.createElement('p');
   if (cls) p.className = cls;
   p.innerHTML = `<span class="t">${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>`;
   p.append(document.createTextNode(text));
-  box.append(p);
+  if (newestTop) box.prepend(p); else box.append(p);
   if (!cls) { session.transcript.push({ time: clock(), text }); saveSession(); }
   return p;
 }
